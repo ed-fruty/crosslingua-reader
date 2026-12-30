@@ -26,6 +26,21 @@ jobs:
             asset: firmware-eego_a4.bin
           - pio_env: picco-gh_release_rc
             asset: firmware-picco.bin
+          - pio_env: metalio_eink4_plus-gh_release_rc
+            asset: firmware-metalio_eink4_plus.bin
+          - pio_env: onepage-gh_release_rc
+            asset: firmware-onepage.bin
+          - pio_env: ws397-gh_release_rc
+            asset: firmware-ws397.bin
+          - pio_env: m5paper_v11-gh_release_rc
+            asset: firmware-m5paper.bin
+          - pio_env: lilygo_t5s3-gh_release_rc
+            asset: firmware-lilygo.bin
+          - pio_env: papers3-gh_release_rc
+            asset: firmware-papers3.bin
+    env:
+      # The ESP32-S31 platform needs PlatformIO Core 6.2.
+      PIO_CORE_VERSION: ${{ startsWith(matrix.pio_env, 'metalio_eink4_plus') && '6.2.0' || '6.1.19' }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -43,7 +58,7 @@ jobs:
 
       - name: Install PlatformIO Core
         run: |
-          uv pip install --system -U https://github.com/pioarduino/platformio-core/archive/refs/tags/v6.1.19.zip
+          uv pip install --system -U https://github.com/pioarduino/platformio-core/archive/refs/tags/v${PIO_CORE_VERSION}.zip
           # platform-espressif32's builder/main.py imports these unconditionally; its own
           # penv bootstrap (builder/penv_setup.py) is supposed to install them automatically
           # but isn't picking them up reliably in this runner image, so pin them explicitly.
@@ -56,8 +71,8 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/.platformio
-          key: pio-v2-${{ runner.os }}-${{ hashFiles('platformio.ini', 'platformio.crosslingua.ini') }}
-          restore-keys: pio-v2-${{ runner.os }}-
+          key: pio-v3-${{ runner.os }}-${{ matrix.pio_env }}-${{ hashFiles('platformio.ini', 'platformio.crosslingua.ini') }}
+          restore-keys: pio-v3-${{ runner.os }}-${{ matrix.pio_env }}-
 
       - name: Pin pioarduino core inside the platform penv
         run: |
@@ -66,7 +81,7 @@ jobs:
           # ~/.platformio/penv. Keep that core on the same version as the outer core.
           # See https://github.com/pioarduino/platform-espressif32/issues/529
           pio pkg install -e ${{ matrix.pio_env }}
-          uv pip install --python ~/.platformio/penv/bin/python "pioarduino==6.1.19"
+          uv pip install --python ~/.platformio/penv/bin/python "pioarduino==${PIO_CORE_VERSION}"
           ~/.platformio/penv/bin/pio --version
 
       - name: Extract env

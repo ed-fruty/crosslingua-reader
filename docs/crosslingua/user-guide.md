@@ -27,10 +27,11 @@ Available display modes:
 - **Interleaved** — same as Normal but with translated paragraphs rendered in gray (Dimmed or Dimmed Light shade)
 - **Original Only** — drops translated paragraphs
 - **Translation Only** — drops original paragraphs
-- **Side by Side** — paired layout with no spacing between original and its translation
+- **Side by Side** — original and translation in synchronized left and right columns
 - **Tooltip** — original page with one sentence translation at a time; on touch devices, tap a sentence
 - **Page Translation** — shows only original text on page; long-press either side button to open an overlay with translations for paragraphs visible on the current page
 - **Interlinear** — compact translated annotations above their source lines
+- **Word Lens** — short glosses above hard words, from a downloaded word pack; needs no translation
 
 For full instructions including all display modes, engine setup, and storage
 location, see the standalone [Lingua guide](../lingua.md).

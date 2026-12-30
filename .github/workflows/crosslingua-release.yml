@@ -47,9 +47,24 @@ jobs:
           - pio_env: eego_a4-gh_release
             device: eego_a4
             legacy_asset: firmware-eego_a4.bin
-          # No legacy name: CrossLingua <= 1.4.x never ran on the Picco.
+          # No legacy names below: CrossLingua <= 1.4.x never ran on these.
           - pio_env: picco-gh_release
             device: picco
+          - pio_env: metalio_eink4_plus-gh_release
+            device: metalio_eink4_plus
+          - pio_env: onepage-gh_release
+            device: onepage
+          - pio_env: ws397-gh_release
+            device: ws397
+          - pio_env: m5paper_v11-gh_release
+            device: m5paper
+          - pio_env: lilygo_t5s3-gh_release
+            device: lilygo
+          - pio_env: papers3-gh_release
+            device: papers3
+    env:
+      # The ESP32-S31 platform needs PlatformIO Core 6.2.
+      PIO_CORE_VERSION: ${{ matrix.device == 'metalio_eink4_plus' && '6.2.0' || '6.1.19' }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -79,7 +94,7 @@ jobs:
 
       - name: Install PlatformIO Core
         run: |
-          uv pip install --system -U https://github.com/pioarduino/platformio-core/archive/refs/tags/v6.1.19.zip
+          uv pip install --system -U https://github.com/pioarduino/platformio-core/archive/refs/tags/v${PIO_CORE_VERSION}.zip
           # platform-espressif32's builder/main.py imports these unconditionally; its own
           # penv bootstrap (builder/penv_setup.py) is supposed to install them automatically
           # but isn't picking them up reliably in this runner image, so pin them explicitly.
@@ -92,8 +107,8 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/.platformio
-          key: pio-v2-${{ runner.os }}-${{ hashFiles('platformio.ini', 'platformio.crosslingua.ini') }}
-          restore-keys: pio-v2-${{ runner.os }}-
+          key: pio-v3-${{ runner.os }}-${{ matrix.pio_env }}-${{ hashFiles('platformio.ini', 'platformio.crosslingua.ini') }}
+          restore-keys: pio-v3-${{ runner.os }}-${{ matrix.pio_env }}-
 
       - name: Pin pioarduino core inside the platform penv
         run: |
@@ -102,7 +117,7 @@ jobs:
           # ~/.platformio/penv. Keep that core on the same version as the outer core.
           # See https://github.com/pioarduino/platform-espressif32/issues/529
           pio pkg install -e ${{ matrix.pio_env }}
-          uv pip install --python ~/.platformio/penv/bin/python "pioarduino==6.1.19"
+          uv pip install --python ~/.platformio/penv/bin/python "pioarduino==${PIO_CORE_VERSION}"
           ~/.platformio/penv/bin/pio --version
 
       - name: Build CrossLingua
@@ -127,6 +142,19 @@ jobs:
           if [ -n "${{ matrix.legacy_asset }}" ]; then
             cp ".pio/build/${{ matrix.pio_env }}/firmware.bin" "dist/firmware/${{ matrix.legacy_asset }}"
           fi
+
+      - name: Prepare license asset
+        if: matrix.pio_env == 'gh_release'
+        run: python3 scripts/build_release_license.py --env gh_release --output dist/LICENSE
+
+      - name: Stage license asset
+        if: matrix.pio_env == 'gh_release'
+        uses: actions/upload-artifact@v6
+        with:
+          name: CrossLingua-license
+          path: dist/LICENSE
+          if-no-files-found: error
+          retention-days: 1
 
       - name: Install font tools
         if: matrix.pio_env == 'gh_release'
@@ -185,20 +213,28 @@ jobs:
           path: dist/firmware
           merge-multiple: true
 
+      - name: Download license asset
+        uses: actions/download-artifact@v4
+        with:
+          name: CrossLingua-license
+          path: dist
+
       - name: Verify firmware assets
         run: |
           set -euo pipefail
           version="${GITHUB_REF_NAME#v}"
           version="${version%%+*}"
-          for device in x3-x4 sticky x4pro x4c papermono metalio_eink4 eego_a4 picco; do
+          for device in x3-x4 sticky x4pro x4c papermono metalio_eink4 eego_a4 picco \
+                        metalio_eink4_plus onepage ws397 m5paper lilygo papers3; do
             test -f "dist/firmware/crosslingua-${version}-${device}.bin"
           done
           for legacy in firmware.bin firmware-sticky.bin firmware-x4pro.bin firmware-x4c.bin \
                         firmware-papermono.bin firmware-metalio_eink4.bin firmware-eego_a4.bin; do
             test -f "dist/firmware/${legacy}"
           done
-          test "$(find dist/firmware -maxdepth 1 -type f -name '*.bin' | wc -l)" -eq 15
-          test "$(find dist/firmware -maxdepth 1 -type f | wc -l)" -eq 15
+          test "$(find dist/firmware -maxdepth 1 -type f -name '*.bin' | wc -l)" -eq 21
+          test "$(find dist/firmware -maxdepth 1 -type f | wc -l)" -eq 21
+          test -s dist/LICENSE
 
       - name: Generate changelog
         id: git_cliff
@@ -222,3 +258,4 @@ jobs:
           fail_on_unmatched_files: true
           files: |
             dist/firmware/*.bin
+            dist/LICENSE

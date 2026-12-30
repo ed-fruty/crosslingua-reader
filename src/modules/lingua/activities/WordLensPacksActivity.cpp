@@ -8,7 +8,6 @@
 #include <Logging.h>
 #include <Memory.h>
 #include <WiFi.h>
-#include <mbedtls/sha256.h>
 
 #include <algorithm>
 #include <cstdio>
@@ -27,6 +26,14 @@
 #include "modules/lingua/wordlens/WordLensService.h"
 #include "modules/lingua/wordlens/WordLensStorage.h"
 #include "network/HttpDownloader.h"
+
+#if __has_include(<mbedtls/sha256.h>)
+#include <mbedtls/sha256.h>
+#else
+// mbedTLS 4 (ESP-IDF 6) moved the one-shot SHA-256 API behind this opt-in.
+#define MBEDTLS_DECLARE_PRIVATE_IDENTIFIERS
+#include <mbedtls/private/sha256.h>
+#endif
 
 namespace fui = freeink::ui;
 using namespace lingua::wordlens;

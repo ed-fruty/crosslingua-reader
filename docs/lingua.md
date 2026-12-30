@@ -1,7 +1,7 @@
 # Lingua
 
-Lingua is available on every CrossLingua target: Xteink X3, X4, X4 Pro, and
-M5Stack Paper Mono. The same translation modes and workflows are shared across
+Lingua is available on every device CrossLingua is built for (see the
+[README](../.github/README.md#choose-the-correct-firmware-file) for the list). The same translation modes and workflows are shared across
 the button-only and touch/frontlight devices.
 
 Lingua is CrossLingua's bilingual reading system. It can produce a bilingual
@@ -102,6 +102,9 @@ side button** to bring up an overlay with the translations of the
 paragraphs visible on the current page.
 
 *Long-press to open, side buttons scroll, Back to close.*
+
+The overlay needs physical page buttons to open, so it is not available on
+touch-only devices such as the M5Stack PaperS3. Use Tooltip there.
 
 In Page Translation mode, when a paragraph spans page boundaries (starts on one page
 and continues on the next), the overlay shows only the translation of the

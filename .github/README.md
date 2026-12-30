@@ -11,8 +11,9 @@ then choose how much of each language you want to see.
 
 **Runs on:** Xteink [X3](https://www.xteink.com/products/xteink-x3),
 [X4](https://www.xteink.com/products/xteink-x4), X4 Pro, X4 Classic, M5Stack
-Paper Mono, Seeed Studio XIAO ePaper Display Board (Sticky), Metalio E-Ink 4,
-EEGO Reader A4, and BOOX Picco. Every device except X3/X4 uses a dedicated build with its
+Paper Mono, Seeed Studio XIAO ePaper Display Board (Sticky), Metalio E-Ink 4
+and E-Ink4-Plus, EEGO Reader A4, BOOX Picco, OnePage Reader, Waveshare
+ESP32-S3-ePaper-3.97, M5Paper v1.1, M5Stack PaperS3, and LilyGo T5 S3. Every device except X3/X4 uses a dedicated build with its
 device-specific display, touch, key, power, and frontlight integrations.
 
 <table>
@@ -81,9 +82,10 @@ bilingual books prepared outside the device, including books produced with the
 > withdrawn by their providers. Text is sent to the selected provider only
 > while a translation is being created.
 
-## Eight ways to read
+## Nine ways to read
 
-The same translated book can be viewed in any of these modes. Mode-specific
+Eight modes show the same translated book in different ways. The ninth, Word
+Lens, helps with hard words and needs no translation. Mode-specific
 options appear directly below the active mode in the **Lingua** menu.
 
 ### Interlinear
@@ -91,7 +93,8 @@ options appear directly below the active mode in the **Lingua** menu.
 Compact translation annotations sit above the source lines they belong to.
 This keeps both languages in one reading flow without duplicating full
 paragraph blocks. The annotation colour can be set to **Black**, **Grey**, or
-**Light Grey**.
+**Light Grey**, and the size to 8, 10, or 12 pt. A long press of the side or
+front buttons hides and shows the annotations.
 
 <p align="center">
   <img src="../docs/images/crosslingua/interlinear.jpg" width="420" alt="CrossLingua Interlinear mode"/>
@@ -127,7 +130,7 @@ Read the uncluttered original page and reveal one sentence translation at a
 time in a small overlay. Choose the **front** or **side** button pair for
 sentence stepping, choose whether the control **loops on the page** or
 **turns the page and continues**, and set translation text to the **Same** or
-a **Smaller** size.
+a **Smaller** size. On touch devices, tap a sentence to see its translation.
 
 <table>
   <tr>
@@ -145,8 +148,20 @@ a **Smaller** size.
 ### Page Translation
 
 Keep the original page visible and open a larger translation overlay for the
-text on that page. Choose the **front** or **side** buttons for the overlay
+text on that page. Long-press a side button to open it and press Back to
+close it; touch-only devices such as the PaperS3 cannot open it. Choose the **front** or **side** buttons for the overlay
 controls and use the **Same** or a **Smaller** translation size.
+
+### Word Lens
+
+Read the original with a short gloss in your language above its hard words,
+like Kindle's Word Wise. The book does not have to be translated: download a
+**gloss pack** for the language pair once, then read offline. Choose a
+**Level** from **A1** (most words glossed) to **C2** (only the rarest). Step
+through the hard words with the buttons, or tap one, to see the full gloss or
+open the word in an installed dictionary. See
+[Word Lens](../docs/lingua.md#word-lens) for the settings and the available
+language pairs.
 
 ### Original Only
 
@@ -252,10 +267,16 @@ release tagged `v1.5.0+crosspoint.1.6.5`:
 | Metalio E-Ink 4 | `crosslingua-<version>-metalio_eink4.bin` | ESP32-S3 |
 | EEGO Reader A4 | `crosslingua-<version>-eego_a4.bin` | ESP32-S3 |
 | BOOX Picco | `crosslingua-<version>-picco.bin` | ESP32-S3 |
+| Metalio E-Ink4-Plus | `crosslingua-<version>-metalio_eink4_plus.bin` | ESP32-S31 |
+| OnePage Reader | `crosslingua-<version>-onepage.bin` | ESP32-C61 |
+| Waveshare ESP32-S3-ePaper-3.97 | `crosslingua-<version>-ws397.bin` | ESP32-S3 |
+| M5Paper v1.1 | `crosslingua-<version>-m5paper.bin` | ESP32 |
+| M5Stack PaperS3 | `crosslingua-<version>-papers3.bin` | ESP32-S3 |
+| LilyGo T5 S3 | `crosslingua-<version>-lilygo.bin` | ESP32-S3 |
 
-Each release also carries the same binaries under their pre-1.5 names
+Releases also carry the binaries of the older devices under their pre-1.5 names
 (`firmware.bin` for X3/X4, `firmware-<board>.bin` for the others, e.g.
-`firmware-x4pro.bin`; BOOX Picco has no pre-1.5 name). They exist so devices still running CrossLingua 1.4 or
+`firmware-x4pro.bin`; BOOX Picco and the devices below it in the table have none). They exist so devices still running CrossLingua 1.4 or
 older can find the update over the air; for a manual install, either name
 works.
 
@@ -305,7 +326,7 @@ see [USB-locked devices](#usb-locked-devices-xteink-unlocker).
 ### First installation on other devices
 
 The X3/X4 web-flasher and ESP32-C3 command below are not compatible with these
-ESP32-S3 devices. If CrossPoint or CrossLingua is already installed, use its
+devices. If CrossPoint or CrossLingua is already installed, use its
 SD-card firmware updater with the matching release file. For development or a
 first installation from source, use the corresponding PlatformIO environment:
 
@@ -317,6 +338,12 @@ pio run -e sticky -t upload         # Seeed Sticky
 pio run -e metalio_eink4 -t upload  # Metalio E-Ink 4
 pio run -e eego_a4 -t upload        # EEGO Reader A4
 pio run -e picco -t upload          # BOOX Picco (writes only the stock app slot)
+pio run -e onepage -t upload        # OnePage Reader
+pio run -e ws397 -t upload          # Waveshare ESP32-S3-ePaper-3.97
+pio run -e m5paper_v11 -t upload    # M5Paper v1.1
+pio run -e papers3 -t upload        # M5Stack PaperS3
+pio run -e lilygo_t5s3 -t upload    # LilyGo T5 S3
+pio run -e metalio_eink4_plus -t upload  # Metalio E-Ink4-Plus (needs PlatformIO Core 6.2)
 ```
 
 The BOOX Picco has no in-device firmware updater (no Check for updates and no

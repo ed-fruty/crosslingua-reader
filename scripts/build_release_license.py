@@ -84,6 +84,8 @@ def build_license(environment: str, repository: str, packages_dir: Path) -> str:
     dependency_sources = []
     for name, filenames in LIBRARY_NOTICES.items():
         directory = dependencies / name
+        if name == "NimBLE-Arduino" and not directory.is_dir():
+            continue  # CrossLingua builds leave Bluetooth out
         dependency_sources.extend(
             path for path in (directory / "src").rglob("*")
             if path.suffix in {".h", ".c", ".cpp"}
