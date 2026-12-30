@@ -1,6 +1,5 @@
 #include "modules/lingua/parsers/TranslationPairWalker.h"
 
-#include <Epub/parsers/ParagraphBoundary.h>
 #include <HalStorage.h>
 #include <Logging.h>
 #include <expat.h>
@@ -10,6 +9,7 @@
 #include <cstring>
 #include <vector>
 
+#include "modules/lingua/services/ParagraphBoundary.h"
 #include "modules/lingua/services/TranslatedContentDetector.h"
 #include "modules/lingua/utils/TextNormalize.h"
 

@@ -33,14 +33,9 @@ struct Frame;
 enum Color : uint8_t { Clear = 0x00, White = 0x01, LightGray = 0x05, DarkGray = 0x0A, Black = 0x10 };
 
 class GfxRenderer {
+#include "modules/lingua/hooks/GfxRendererMembers.inc"
  public:
   enum RenderMode { BW, GRAYSCALE_LSB, GRAYSCALE_MSB };
-
-  // "No forced ink" sentinel for setForcedInk() / ForcedInkScope. Deliberately NOT 0: 0 IS a level
-  // (solid black), and forcing black is the whole point of the primitive -- it is what lets a line
-  // role override the per-word translated flag in BOTH directions. Mirrored by
-  // PageFontSet::INK_INHERIT (lib/Epub); a static_assert in Page.cpp keeps the two equal.
-  static constexpr uint8_t INK_INHERIT = 0xFF;
 
   // Logical screen orientation from the perspective of callers
   enum Orientation {
@@ -103,19 +98,6 @@ class GfxRenderer {
   mutable int clipTop_ = 0;
   mutable int clipRight_ = 32767;
   mutable int clipBottom_ = 32767;
-
-  uint8_t translationGrayLevel = 0;  // 0=black (default), 1=dark gray, 2=light gray.
-                                     // Applied while a translated word is being drawn.
-
-  // Forced ink for EVERY glyph of the current draw, whatever word it belongs to. INK_INHERIT (the
-  // default) leaves the translated-word path above untouched, so a renderer that never sets this is
-  // bit-identical to before. Any other value (0=black, 1=dark gray, 2=light gray) WINS over the
-  // per-word flag -- that is what makes "this line is black" expressible, not just "this line is
-  // gray". Set only by PageLine::render through ForcedInkScope, so its lifetime is exactly one line.
-  uint8_t forcedInk = INK_INHERIT;
-  // The word being drawn is translated text (TextBlock::render -> TranslatedWordScope). Mutable
-  // because the text draw path is const.
-  mutable bool drawingTranslatedWord = false;
 
   // CJK UI font fallback map: primary (built-in, Latin-only) UI font id -> a
   // size-matched SD-card font id that carries CJK glyphs. When a string drawn
@@ -403,41 +385,6 @@ class GfxRenderer {
   // Grayscale functions
   void setRenderMode(RenderMode mode);
   RenderMode getRenderMode() const { return renderMode; }
-  // Lingua: gray level applied to the glyphs of translated words (TranslatedWordScope).
-  // 0=black (default, no remap), 1=dark gray (also drawn in BW pass as fallback), 2=light gray.
-  void setTranslationGrayLevel(uint8_t level) { translationGrayLevel = level; }
-  uint8_t getTranslationGrayLevel() const { return translationGrayLevel; }
-  // Per-ROLE ink (Lingua colour sub-settings). The app resolves a line's LineFontRole to an ink
-  // level and the whole line draws in it, which is why the colour of an annotation row or a
-  // translation column is decided ONCE per line here instead of per word.
-  // INK_INHERIT restores the per-word behaviour.
-  void setForcedInk(const uint8_t ink) { forcedInk = ink; }
-  uint8_t getForcedInk() const { return forcedInk; }
-
-  // RAII setter for the above: no heap, no std::function, one byte saved and restored. Nested
-  // scopes work (each restores its predecessor's value), which keeps a future overlay that draws a
-  // line inside another line's scope honest.
-  struct ForcedInkScope {
-    GfxRenderer& renderer;
-    uint8_t previous;
-    ForcedInkScope(GfxRenderer& r, const uint8_t ink) : renderer(r), previous(r.getForcedInk()) { r.setForcedInk(ink); }
-    ~ForcedInkScope() { renderer.setForcedInk(previous); }
-    ForcedInkScope(const ForcedInkScope&) = delete;
-    ForcedInkScope& operator=(const ForcedInkScope&) = delete;
-  };
-  bool isDrawingTranslatedWord() const { return drawingTranslatedWord; }
-  // Marks the glyphs drawn during its lifetime as one translated (or original) word. Same
-  // save/restore shape as ForcedInkScope.
-  struct TranslatedWordScope {
-    const GfxRenderer& renderer;
-    bool previous;
-    TranslatedWordScope(const GfxRenderer& r, const bool translated) : renderer(r), previous(r.drawingTranslatedWord) {
-      r.drawingTranslatedWord = translated;
-    }
-    ~TranslatedWordScope() { renderer.drawingTranslatedWord = previous; }
-    TranslatedWordScope(const TranslatedWordScope&) = delete;
-    TranslatedWordScope& operator=(const TranslatedWordScope&) = delete;
-  };
   // Grayscale preconditioning settle pass (no-op on X4). The rect overload
   // takes the gray region in LOGICAL screen coordinates and rotates it to the
   // panel; the no-arg overload settles the full frame. Call after the BW base
@@ -493,21 +440,6 @@ class GfxRenderer {
   // Bumped by every loan. A loan returns the buffer white, so a caller that ran code which may lend
   // (e.g. a background chapter-build step) compares this to know the page it drew is gone.
   uint32_t frameBufferLoanCount() const { return frameBufferLoans; }
-
-  // FREE the 48 KB framebuffer to the heap for a memory-hungry NETWORK phase
-  // (the translation TLS handshake). Unlike releaseFrameBufferForBuild(), which
-  // LENDS the bytes without freeing them (a loan cannot help malloc-based TLS),
-  // this actually returns the allocation to the heap so the TLS allocator can
-  // use the hole. Between release and a successful restore NOTHING may draw or
-  // display — hasFrameBuffer() reports false and the caller (translator
-  // render()) must suppress all drawing; the panel keeps its last refreshed
-  // image. restore reallocates and returns the buffer WHITE, so the caller must
-  // fully redraw. release returns false if the buffer is absent (already
-  // released or lent to a build); restore returns false if the realloc fails
-  // (out of memory — the caller must recover, e.g. free transients + retry,
-  // then restart as a last resort).
-  bool releaseFrameBufferForNetwork();
-  bool restoreFrameBufferAfterNetwork();
 
   // RAII form of the loan above, for blocking build regions with early-return
   // error paths: restores on scope exit (or explicitly via end()). Display the

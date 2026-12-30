@@ -41,8 +41,7 @@
 //     does not change the boundary count).
 //
 // Header-only + inline so both lib/Epub and src/ can include it without a new
-// translation unit. From lib/Epub sources include as "ParagraphBoundary.h";
-// from src/ include as <Epub/parsers/ParagraphBoundary.h>.
+// translation unit.
 namespace paraboundary {
 
 // Container block tags: <p> <h1>..<h6> <li> <blockquote> <div>. Opening one

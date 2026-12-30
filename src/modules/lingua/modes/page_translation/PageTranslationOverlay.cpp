@@ -10,6 +10,7 @@
 
 #include "fontIds.h"
 #include "modules/lingua/activities/LanguagePickerActivity.h"
+#include "modules/lingua/hooks/HyphenationHooks.h"
 #include "modules/lingua/modes/common/PageTextJoiner.h"
 #include "modules/lingua/parsers/TranslationPairWalker.h"
 #include "modules/lingua/utils/SentenceSplitter.h"
@@ -120,7 +121,7 @@ void PageTranslationOverlay::collectPageGlyphText(const Page& page, std::string&
     need += p.text.size() + 1;
     if (!p.translated) anyUntranslated = true;
   }
-  const char* const marker = tr(STR_NO_TRANSLATION);
+  const char* const marker = tr(STR_LINGUA_NO_TRANSLATION);
   if (anyUntranslated) need += std::strlen(marker) + 1;
   out.reserve(out.size() + need);
   for (const auto& p : pageParagraphs) {
@@ -285,7 +286,7 @@ struct PageTranslationLine {
   int16_t indent = 0;
   bool hyphen = false;           // append '-' when drawing (word was hyphenated here)
   bool lastInParagraph = false;  // last line of its paragraph — never justified
-  bool dim = false;              // dim/greyed marker line (STR_NO_TRANSLATION) — left-aligned, never justified
+  bool dim = false;              // dim/greyed marker line (STR_LINGUA_NO_TRANSLATION) — left-aligned, never justified
 };
 
 // Split a string into space-separated words.
@@ -341,15 +342,15 @@ std::vector<PageTranslationLine> breakParagraph(const GfxRenderer& r, int fontId
 
     // Word doesn't fit on the current (non-empty) line.
     if (hyphenate) {
+      const linguaHyphenation::WordScope translatedRules(true);
       const int avail = lineMaxW - lineW - spW - hyphenW;  // room for a prefix after a space + hyphen
       int bestOff = 0;
       bool bestNeedsHyphen = true;
       if (avail > 0) {
         // includeFallback=true (matches the reader): return break positions obeying the min
-        // prefix/suffix even when no language rule matches. translated=true selects the
-        // translated-language hyphenator slot (v2's per-block routing) — the overlay shows the
-        // translation, so it must break in the target language, not the book's source language.
-        for (const auto& b : Hyphenator::breakOffsets(word, true, true)) {
+        // prefix/suffix even when no language rule matches. The overlay shows the translation, so it
+        // breaks in the target language, not the book's source language.
+        for (const auto& b : Hyphenator::breakOffsets(word, true)) {
           if (b.byteOffset == 0 || b.byteOffset >= word.size()) continue;
           if (r.getTextWidth(fontId, word.substr(0, b.byteOffset).c_str()) <= avail) {
             bestOff = static_cast<int>(b.byteOffset);
@@ -490,7 +491,7 @@ void PageTranslationOverlay::render(GfxRenderer& renderer, const Page& page, int
   const bool hyphenate = SETTINGS.hyphenationEnabled != 0;
   if (hyphenate && SETTINGS.translationLanguage != 0xFF &&
       SETTINGS.translationLanguage < LanguagePickerActivity::NUM_LANGUAGES) {
-    Hyphenator::setTranslatedLanguage(LanguagePickerActivity::LANGUAGES[SETTINGS.translationLanguage].code);
+    linguaHyphenation::translatedLanguage = LanguagePickerActivity::LANGUAGES[SETTINGS.translationLanguage].code;
   }
   const uint8_t align = SETTINGS.paragraphAlignment;
 
@@ -498,7 +499,7 @@ void PageTranslationOverlay::render(GfxRenderer& renderer, const Page& page, int
   // can't diverge.
   std::vector<std::vector<PageTranslationLine>> paras;
   paras.reserve(pageParagraphs.size());
-  const char* const marker = tr(STR_NO_TRANSLATION);
+  const char* const marker = tr(STR_LINGUA_NO_TRANSLATION);
   for (const auto& para : pageParagraphs) {
     const int firstIndent = para.startsHere ? paraIndent : 0;
     auto lines = breakParagraph(renderer, pageTranslationFontId, para.text, maxTextW, firstIndent, spW, hyphenate);

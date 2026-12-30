@@ -13,143 +13,9 @@
 #include "Epub/css/CssParser.h"
 #include "Page.h"
 #include "hyphenation/Hyphenator.h"
-#include "modules/lingua/services/LinguaCacheKey.h"
-#include "modules/lingua/services/TranslatedContentDetector.h"
 #include "parsers/ChapterHtmlSlimParser.h"
 
 namespace {
-// SECTION FILE FORMAT VERSION
-//
-// READ THIS BEFORE COMPARING THE NUMBER TO ANYTHING OUTSIDE THIS FORK.
-// This fork's format is NOT upstream develop's format at any version, whatever number both stamp. Our header
-// carries four fields upstream's does not have at all -- translationFontId, annotationFontId, the
-// LinguaLayout byte, and the translatedSource / embeddedTranslation pair -- so an upstream-written .bin
-// and one of ours are mutually unreadable whatever number either stamps. The version byte is
-// therefore only meaningful WITHIN this fork: it is a cache key for our own files, never a
-// compatibility claim against upstream. Nothing may treat the number as a portable format identifier, and
-// no cross-fork cache sharing is possible or intended. (The .crosspoint cache is device-local and
-// rebuilt on demand, so this costs a re-layout, not correctness -- but only as long as nobody tries
-// to make the number mean more than it does.)
-//
-// WHY 34 AND NOT 42. This line once ran 33 -> 41 across internal iterations that were never
-// released, then was collapsed back to 33 (upstream develop's value) because no build carrying
-// 34..41 ever left this fork. 34 is now claimed for the FIRST format change since that rewind: the
-// Interlinear line-parity rewrite. Do not "resume" at 42.
-//
-// WHY 34 EXISTS AT ALL, given the byte layout did not move. Rule 2 below: the version IS the cache
-// key, and Interlinear's page CONTENT changed completely -- the source no longer breaks a line at
-// every sentence, and each source line now carries exactly one annotation strip instead of a
-// variable stack over the sentence's first line. Nothing else in the key moved, so without this bump
-// a device holding pages built by the sentence-per-line model would serve them forever and the
-// rewrite would appear to have done nothing.
-//
-// ---------------------------------------------------------------------------------------------
-// THE FORMAT
-//
-// The header, in write order (see writeSectionFileHeader; loadSectionFile reads it back in exactly
-// this order, and HEADER_SIZE below is the sum):
-//   the upstream fields (version:uint8, fontId:int, lineCompression:float, extraParagraphSpacing:bool,
-//   paragraphIndentSpaces:uint8, paragraphAlignment:uint8, viewportWidth:uint16, viewportHeight:uint16,
-//   hyphenationEnabled:bool, embeddedStyle:bool, imageRendering:uint8, focusReadingEnabled:bool,
-//   characterSpacing:int8, wordSpacingPercent:uint8), then the Lingua fields (translationFontId:int,
-//   annotationFontId:int, wordLensKey:uint32, linguaLayout:uint8, translatedSource:bool, embeddedTranslation:bool),
-//   then pageCount:uint16 and five uint32 LUT offsets. The Lingua fields sit in one block so the upstream header code
-//   stays verbatim and an upstream header change merges as an insertion.
-// Every field except embeddedTranslation is part of the cache key.
-//
-// The substantive properties this format has accumulated, and why each one is load-bearing:
-//
-// * Word/text serialization. wordStyles carry a line-through bit. TextBlock stores its words as one
-//   flat arena (offset table + NUL-terminated blob) rather than length-prefixed strings and
-//   per-field arrays. CJK text split on MAX_WORD_SIZE preserves word continuation. Arabic text is
-//   measured as SHAPED visual text (getTextAdvanceX), so cached word positions match what drawText
-//   actually renders. TextBlock also serializes a per-word ruby annotation string after the word
-//   arena (native <ruby>/<rt>, <rp> skipped), and a closing tag starts a fresh text block so a
-//   closed block's style cannot leak into following bare text. The style byte's bits are exactly
-//   upstream's (ruby follower 64, discretionary hyphen 128): the translated-word flag is NOT a style
-//   bit but a per-line LinguaWordFlags record in PageLine's Lingua fields (none / all / bitmask).
-// * Images. ImageBlock serializes the book-internal source href after the cache path: images are
-//   header-probed at build time and extracted lazily on first render.
-// * Pages and lines. Each line carries a paragraphIdx and a LineFontRole byte, and each page a
-//   paragraph range, so a page can mix body text with smaller annotation text and a reposition
-//   anchor can be resolved without re-parsing.
-// * Hyphenation is per block, not per book. A translated block (lang= differing from the book
-//   language) hyphenates with its own script's rules, so a bilingual en->uk book's translated text
-//   breaks correctly. Hyphenated splits are baked into the serialized pages, which is why changing
-//   this rule is always a format change.
-// * Lingua stores the LAYOUT, not the display mode. The header holds a LinguaLayout byte
-//   (Both / OriginalOnly / TranslationOnly / SideBySide / Interlinear) rather than the raw user
-//   mode, so modes whose pages are byte-identical -- Normal vs Interleaved (a gray level, drawn not
-//   laid out), Original Only vs Page Translation vs Tooltip (overlays composited at view time) --
-//   share one cache entry and switching between them is instant. LinguaLayout.h states the rule: the
-//   byte is part of the cache key, so adding a value to the enum is itself a format change.
-//   - SideBySide lays original and translation into two half-width columns (renderSideBySide),
-//     reusing the existing per-line xPos field rather than adding structure.
-//   - Interlinear pairs EVERY source line with exactly one small LineFontRole::Annotation strip
-//     directly above it, so a page alternates strip, source, strip, source with no doubles and no
-//     gaps. The source itself is broken exactly as OriginalOnly would break it -- sentence starts
-//     constrain nothing, they are only REPORTED back by layout (line, x, starts-line) so a
-//     sentence's translation can begin under its own first word and then flow through the strips
-//     above that sentence's remaining source lines. A source line holding the tail of one sentence
-//     and the head of the next carries two annotation PageLines at ONE yPos, the shape SideBySide
-//     already writes for its columns. A blank strip emits no PageLine at all and only advances y.
-//     The pairing runs over the focus-MERGED word stream rather than the raw token array, so Focus
-//     Reading -- which stores each word as a bold prefix plus a regular tail -- cannot move a
-//     sentence boundary.
-// * Fonts used for translated and annotation text are keyed. translationFontId and annotationFontId
-//   are real layout inputs: they decide how translated text and annotation rows measure, wrap and
-//   how tall they are. Both are keyed conditionally, via keyedTranslationFontId() /
-//   keyedAnnotationFontId(), so a font that cannot reach the page under the current layout does not
-//   pointlessly invalidate the cache. loadSectionFile normalizes the lookup the same way.
-// * translatedSource records whether the HTML these pages were laid out from CONTAINED
-//   TRANSLATIONS -- from either source: a reader-produced `.translated.html` sidecar, or
-//   translations embedded in the chapter's own XHTML (a Calibre-plugin bilingual book interleaves
-//   `<p lang="uk">` after each `lang="en"` original; there is no sidecar and no marker attribute).
-//   The LinguaLayout byte cannot express this: Both is stamped both by an untranslated chapter and by
-//   one that simply requested Normal. Without the flag, a chapter laid out before its translation
-//   arrived would stay a cache HIT afterwards and silently serve untranslated pages in a bilingual
-//   mode -- and, symmetrically, a translated cache would survive the translation being deleted.
-//   The language comparison behind it is lingua::content::isTranslatedLangTag: primary subtag,
-//   ASCII case-insensitive, with `-` and `_` both ending the subtag, so `uk-UA` in an `en` book is
-//   translated while `en-GB` is not. That predicate is shared with ChapterHtmlSlimParser, so the
-//   gate that enables a bilingual layout and the engine that renders it can never disagree.
-// * embeddedTranslation is the ONLY field that is not a cache key. It memoizes the half of
-//   translatedSource that is IMMUTABLE for a given book file -- "the chapter's own XHTML embeds
-//   translated blocks" -- so a load can recompute translatedSource as
-//   `hasTranslatedSidecar() || embeddedTranslation`, one SD stat, instead of SAX-scanning the
-//   chapter HTML on every chapter load. Without it that scan would tax every reader, including
-//   those who never enable a translation mode. It is stamped false by a build that read the
-//   SIDECAR, which never looked at the chapter HTML and so does not know; that state is
-//   recognisable as `translatedSource == true && embeddedTranslation == false`, and a load seeing
-//   it with the sidecar now gone treats the answer as unknown rather than memoizing a value that
-//   could understate the truth.
-//
-// ---------------------------------------------------------------------------------------------
-// TWO RULES THIS HISTORY PAID FOR
-//
-// 1. NEVER change the byte layout without changing the number, even if a mismatch check "would
-//    catch it". Two different header layouts were once written under the number 38 during
-//    development -- first without translatedSource, then with it. That byte sits in the MIDDLE of
-//    the header, so the earlier layout passes the version gate and then every field after the
-//    LinguaLayout byte is read shifted by one. The parameter-mismatch check usually catches that as a
-//    stale key and rebuilds, but it is NOT guaranteed to (shifted bytes can compare equal), and the
-//    pageCount and LUT offsets that follow are consumed BEFORE any such check can help. Any
-//    mid-header insertion makes a bump mandatory rather than merely correct.
-// 2. A pure layout change with no byte change still needs a bump, because the version IS the cache
-//    key and nothing else in the key moved. A device holding the old entries would otherwise serve
-//    the old pages forever. Note this invalidates every cached chapter of every book for EVERY
-//    layout, not just the one that changed -- the key is a single number, so the blast radius is
-//    always total. That is the accepted cost: one background re-layout per book on next open.
-//
-// The invariant behind translatedSource is the sharpest case of rule 1: a chapter cached while it
-// had no translation must never be served once it has one, and vice versa. Both transitions
-// invalidate -- a downloaded or deleted sidecar flips the byte, and an embedded translation is
-// baked into the chapter HTML, so a book that gains one is a different file with a different cache
-// directory.
-// v35 adds a uint32_t visible-text start offset to every page LUT entry. This fork's
-// header remains fork-specific because it also carries the Lingua layout/font keys.
-// v36-v38 integrate upstream ruby/CJK layout, long footnote hrefs, and Focus Reading breaks.
-// The upstream version below is authoritative; Lingua fields extend that format.
 // v28: text decoration bits now include line-through in serialized wordStyles.
 // v29: TextBlock word data stored as one flat arena (offset table + NUL-terminated
 // text blob) instead of length-prefixed strings and per-field arrays.
@@ -210,18 +76,7 @@ namespace {
 // v66: Omit carried no-break spaces at the start of wrapped lines.
 // v67: Count only stretchable literal spaces after visual text reordering.
 // v68: Leave text below drop caps unsplit until it is laid out at full width.
-// (CrossLingua) Fork versions, each a full rebuild: v46/v47 (superseded by v53); v53 merge of upstream
-//      v52, adding the Lingua header block (translationFontId, annotationFontId, linguaLayout,
-//      translatedSource, embeddedTranslation) before pageCount and paragraphIdx/fontRole on PageLine;
-//      v57 merge of upstream v56, translated-word flag moved out of the style byte; v58 dev-only;
-//      v59 sidecar inserted translations count no offset/XPath and carry no source range; v60 Word Lens
-//      wordLensKey after annotationFontId; v61 block-start word flush; v65 merge of upstream v64 (the
-//      number upstream later reused, so the fork's v65 caches rebuild as well).
-// v69: (CrossLingua) merge of upstream v68: upstream's v68 layout plus the fork's Lingua header block and
-//      PageLine fields. A later upstream merge takes max(ours, upstream) + 1.
-// v70: (CrossLingua) text in another script than the book language, or with none declared, is hyphenated by its
-// letters.
-constexpr uint8_t SECTION_FILE_VERSION = 70;
+constexpr uint8_t SECTION_FILE_VERSION = 68;
 // Written into the version field while a build is in progress; patched to
 // SECTION_FILE_VERSION only when the build is finalized. An abandoned /
 // crash-interrupted .bin therefore carries version 0, which loadSectionFile rejects
@@ -238,28 +93,12 @@ constexpr uint8_t SECTION_FILE_INCOMPLETE_VERSION = 0;
 // format version, so a stale-format partial otherwise passes the header check and
 // only fails (noisily, via the block-decode error path) when a page is loaded.
 // Derived so the pairing can't be forgotten: 0xFE for v28, 0xFD for v29, ...
-// (CrossLingua) The derivation walks DOWN as the version walks up, so rewinding the version walks it back up:
-// the 33 -> 41 iterations put it at 0xF1, collapsing back to 33 returned it to 0xF9, 34 took it to
-// 0xF8 and the former v35 to 0xF7. A partial left on a card by any of those builds carries a sentinel this
-// firmware does not recognise, so it is rejected as an unknown version and rebuilt -- the same
-// one-off invalidation a version bump costs finalized files.
 constexpr uint8_t SECTION_FILE_PARTIAL_VERSION = 0xFE - (SECTION_FILE_VERSION - 28);
-// The derivation only stays a distinct sentinel while the two ranges have not met; assert it rather
-// than trusting a future bump to notice. At 70 the sentinel is 0xD4 (212) = 0xFE - (70 - 28):
-// comfortably above the version, and only a version past 140 could close the gap.
-static_assert(SECTION_FILE_PARTIAL_VERSION > SECTION_FILE_VERSION &&
-                  SECTION_FILE_PARTIAL_VERSION != SECTION_FILE_INCOMPLETE_VERSION,
-              "Partial sentinel collides with a real version");
-// Lingua: the fork's header fields, written between wordSpacingPercent and pageCount by
-// writeLinguaHeaderFields() (LinguaSectionSupport.cpp): translationFontId, annotationFontId,
-// wordLensKey, linguaLayout, translatedSource, embeddedTranslation.
-constexpr uint32_t LINGUA_HEADER_SIZE =
-    sizeof(int) + sizeof(int) + sizeof(uint32_t) + sizeof(uint8_t) + sizeof(bool) + sizeof(bool);
 constexpr uint32_t HEADER_SIZE = sizeof(uint8_t) + sizeof(int) + sizeof(float) + sizeof(bool) + sizeof(uint8_t) +
                                  sizeof(uint16_t) + sizeof(uint16_t) + sizeof(uint16_t) + sizeof(bool) + sizeof(bool) +
                                  sizeof(uint8_t) + sizeof(bool) + sizeof(uint32_t) + sizeof(uint32_t) +
                                  sizeof(uint32_t) + sizeof(uint32_t) + sizeof(uint32_t) + sizeof(int8_t) +
-                                 sizeof(uint8_t) + sizeof(uint8_t) + LINGUA_HEADER_SIZE;
+                                 sizeof(uint8_t) + sizeof(uint8_t);
 }  // namespace
 
 // Out-of-line so the unique_ptr<ChapterHtmlSlimParser> in BuildContext can be
@@ -297,20 +136,19 @@ uint32_t Section::onPageComplete(std::unique_ptr<Page> page) {
   return position;
 }
 
-void Section::writeSectionFileHeader(const ReaderRenderSpec& spec, const bool translatedSource,
-                                     const bool embeddedTranslation) {
+void Section::writeSectionFileHeader(const ReaderRenderSpec& spec) {
   if (!file) {
     LOG_DBG("SCT", "File not open for writing header");
     return;
   }
-  static_assert(HEADER_SIZE ==
-                    sizeof(SECTION_FILE_VERSION) + sizeof(spec.fontId) + sizeof(spec.lineCompression) +
-                        sizeof(spec.extraParagraphSpacing) + sizeof(spec.paragraphIndentSpaces) +
-                        sizeof(spec.paragraphAlignment) + sizeof(spec.viewportWidth) + sizeof(spec.viewportHeight) +
-                        sizeof(pageCount) + sizeof(spec.hyphenationEnabled) + sizeof(spec.embeddedStyle) +
-                        sizeof(spec.imageRendering) + sizeof(spec.focusReadingEnabled) + sizeof(spec.characterSpacing) +
-                        sizeof(spec.wordSpacingPercent) + sizeof(uint32_t) + sizeof(uint32_t) +
-                        /* Lingua */ LINGUA_HEADER_SIZE + sizeof(uint32_t) + sizeof(uint32_t) + sizeof(uint32_t),
+  static_assert(HEADER_SIZE == sizeof(SECTION_FILE_VERSION) + sizeof(spec.fontId) + sizeof(spec.lineCompression) +
+                                   sizeof(spec.extraParagraphSpacing) + sizeof(spec.paragraphIndentSpaces) +
+                                   sizeof(spec.paragraphAlignment) + sizeof(spec.viewportWidth) +
+                                   sizeof(spec.viewportHeight) + sizeof(pageCount) + sizeof(spec.hyphenationEnabled) +
+                                   sizeof(spec.embeddedStyle) + sizeof(spec.imageRendering) +
+                                   sizeof(spec.focusReadingEnabled) + sizeof(spec.characterSpacing) +
+                                   sizeof(spec.wordSpacingPercent) + sizeof(uint32_t) + sizeof(uint32_t) +
+                                   sizeof(uint32_t) + sizeof(uint32_t) + sizeof(uint32_t),
                 "Header size mismatch");
   // Written as the incomplete sentinel; finalizeBuild() patches it to
   // SECTION_FILE_VERSION as the last step, committing the file.
@@ -328,8 +166,6 @@ void Section::writeSectionFileHeader(const ReaderRenderSpec& spec, const bool tr
   serialization::writePod(file, spec.focusReadingEnabled);
   serialization::writePod(file, spec.characterSpacing);
   serialization::writePod(file, spec.wordSpacingPercent);
-  // Lingua: the fork's cache-key fields.
-  writeLinguaHeaderFields(spec, translatedSource, embeddedTranslation);
   serialization::writePod(file, pageCount);  // Placeholder for page count (will be initially 0, patched later)
   serialization::writePod(file, static_cast<uint32_t>(0));  // Placeholder for LUT offset (patched later)
   serialization::writePod(file, static_cast<uint32_t>(0));  // Placeholder for anchor map offset (patched later)
@@ -382,8 +218,6 @@ bool Section::loadSectionFile(const ReaderRenderSpec& spec) {
     serialization::readPod(file, fileFocusReadingEnabled);
     serialization::readPod(file, fileCharacterSpacing);
     serialization::readPod(file, fileWordSpacingPercent);
-    // Lingua: the fork's cache-key fields.
-    const bool linguaKeyMatches = readLinguaHeaderFields(spec);
 
     if (spec.fontId != fileFontId || spec.lineCompression != fileLineCompression ||
         spec.extraParagraphSpacing != fileExtraParagraphSpacing ||
@@ -397,12 +231,7 @@ bool Section::loadSectionFile(const ReaderRenderSpec& spec) {
       clearCache();
       return false;
     }
-    if (!linguaKeyMatches) {
-      file.close();
-      LOG_ERR("SCT", "Deserialization failed: Lingua parameters do not match");
-      clearCache();
-      return false;
-    }
+    if (!linguaHeaderMatches(spec, HEADER_SIZE)) return false;  // Lingua
   }
 
   serialization::readPod(file, pageCount);
@@ -445,25 +274,7 @@ bool Section::clearCache() const {
   if (Storage.exists(tmpBin.c_str())) {
     Storage.remove(tmpBin.c_str());
   }
-
-  // Remove a stale partial translation if one was left behind by an interrupted run. The
-  // completed translated HTML is intentionally preserved so that translations survive .bin
-  // cache invalidation (font/size changes, re-layout). Only the ".part" is transient: the
-  // translator writes there and renames into place atomically on a clean, complete write, so a
-  // lingering ".part" always means an aborted run and is never a source to lay out from.
-  const auto partPath = getTranslatedHtmlPath() + ".part";
-  if (Storage.exists(partPath.c_str())) {
-    Storage.remove(partPath.c_str());
-  }
-
-  // Same reasoning as the translated sidecar above: the committed pair memo is keyed on the SOURCE,
-  // not on the render spec, so it survives a layout invalidation and is dropped only when the
-  // translation itself changes. Only a stale ".part" from an interrupted write is transient.
-  const auto pairsPart = getTranslationPairCachePath() + ".part";
-  if (Storage.exists(pairsPart.c_str())) {
-    Storage.remove(pairsPart.c_str());
-  }
-
+  linguaClearPartials();  // Lingua
   if (!Storage.exists(filePath.c_str())) {
     LOG_DBG("SCT", "Cache does not exist, no action needed");
     return true;
@@ -487,74 +298,6 @@ bool Section::createSectionFile(const ReaderRenderSpec& spec, const std::functio
     return false;
   }
   return buildComplete_;
-}
-
-bool Section::ensureChapterHtml(std::string& outParsePath, bool& outPromoted) {
-  const auto htmlDir = epub->getCachePath() + "/html";
-  const auto htmlPath = getCachedHtmlPath();
-  const auto tmpHtmlPath = htmlDir + "/.tmp_" + std::to_string(spineIndex) + ".html";
-
-  if (Storage.exists(htmlPath.c_str())) {
-    LOG_DBG("SCT", "Reusing cached HTML %s", htmlPath.c_str());
-    outParsePath = htmlPath;
-    outPromoted = true;
-    return true;
-  }
-
-  Storage.mkdir(htmlDir.c_str());
-
-  // Retry logic for SD card timing issues
-  bool streamed = false;
-  uint32_t fileSize = 0;
-  for (int attempt = 0; attempt < 3 && !streamed; attempt++) {
-    if (attempt > 0) {
-      LOG_DBG("SCT", "Retrying stream (attempt %d)...", attempt + 1);
-      delay(50);  // Brief delay before retry
-    }
-
-    // Remove any incomplete file from previous attempt before retrying
-    if (Storage.exists(tmpHtmlPath.c_str())) {
-      Storage.remove(tmpHtmlPath.c_str());
-    }
-
-    HalFile tmpHtml;
-    if (!Storage.openFileForWrite("SCT", tmpHtmlPath, tmpHtml)) {
-      continue;
-    }
-    // Larger chunks mean far fewer SD writes inflating the HTML; a 1KB chunk turned a 584KB
-    // single-spine novel into ~570 tiny writes (multi-second). 8KB keeps the transient buffers
-    // small while cutting the write count 8x.
-    streamed = epub->readItemContentsToStream(epub->getSpineItem(spineIndex).href, tmpHtml, 8192);
-    fileSize = tmpHtml.size();
-    // Explicitly close() file before calling Storage.remove()
-    tmpHtml.close();
-
-    // If streaming failed, remove the incomplete file immediately
-    if (!streamed && Storage.exists(tmpHtmlPath.c_str())) {
-      Storage.remove(tmpHtmlPath.c_str());
-      LOG_DBG("SCT", "Removed incomplete temp file after failed attempt");
-    }
-  }
-
-  if (!streamed) {
-    LOG_ERR("SCT", "Failed to stream item contents to temp file after retries");
-    return false;
-  }
-
-  LOG_DBG("SCT", "Streamed temp HTML to %s (%d bytes)", tmpHtmlPath.c_str(), fileSize);
-
-  // Promote to the persistent HTML cache immediately -- the inflate is complete and the bytes are
-  // valid regardless of whether the layout build finishes, so reopening (even a window-only spine
-  // that never finalizes its .bin) skips re-inflation. If the rename fails we just parse the temp.
-  if (Storage.rename(tmpHtmlPath.c_str(), htmlPath.c_str())) {
-    outParsePath = htmlPath;
-    outPromoted = true;
-  } else {
-    LOG_DBG("SCT", "Failed to promote HTML cache; parsing from temp");
-    outParsePath = tmpHtmlPath;
-    outPromoted = false;
-  }
-  return true;
 }
 
 bool Section::startBuild(const ReaderRenderSpec& spec, const std::function<void()>& popupFn) {
@@ -581,8 +324,9 @@ bool Section::startBuild(const ReaderRenderSpec& spec, const std::function<void(
   }
 
   const auto localPath = epub->getSpineItem(spineIndex).href;
-  const auto htmlPath = getCachedHtmlPath();
-  const auto tmpHtmlPath = epub->getCachePath() + "/html/.tmp_" + std::to_string(spineIndex) + ".html";
+  const auto htmlDir = epub->getCachePath() + "/html";
+  const auto htmlPath = htmlDir + "/" + std::to_string(spineIndex) + ".html";
+  const auto tmpHtmlPath = htmlDir + "/.tmp_" + std::to_string(spineIndex) + ".html";
 
   // Create cache directory if it doesn't exist
   {
@@ -590,86 +334,76 @@ bool Section::startBuild(const ReaderRenderSpec& spec, const std::function<void(
     Storage.mkdir(sectionsDir.c_str());
   }
 
-  // Lingua: prefer the persisted bilingual HTML when the translator subsystem has
-  // produced one for this spine. It survives layout-cache invalidation (font/size/mode only
-  // invalidate the .bin) and is parsed directly instead of the unzipped chapter HTML.
-  const auto translatedPath = getTranslatedHtmlPath();
-  // Only build from the translated HTML when it exists as a complete, committed file
-  // (guaranteed by the atomic ".part" -> rename write); never lay out from a partial.
-  // This is the "which file do I parse" question, NOT "does this chapter have a translation" --
-  // a plugin-translated chapter has no sidecar and is parsed from its own HTML (see hasTranslation).
-  const bool usingTranslatedSidecar = hasTranslatedSidecar();
-
   // Reuse the previously unzipped HTML if we already have it. The unzipped HTML is keyed only on the
   // book (it lives in the per-book cache dir), not on render settings, so it survives the invalidation
   // that wipes the layout (.bin) caches when font/margin/orientation change -- rebuilds then skip zip
-  // inflation entirely. It's promoted by an atomic rename as soon as the inflate succeeds, so
+  // inflation entirely. It's promoted by an atomic rename as soon as the inflate succeeds (below), so
   // even a window-only giant spine -- whose .bin never finalizes -- still caches its HTML, letting a
   // reopen skip the multi-second inflate. If htmlPath exists it is known-complete.
-  // reusedHtml also stays true for a translated sidecar: it means "the parse source is a
-  // persistent file the build lifecycle must never promote or delete", which holds for both
-  // the cached unzipped HTML and the translator-owned .translated.html.
-  bool htmlCached = usingTranslatedSidecar;
-  std::string chapterHtmlPath;
-  if (usingTranslatedSidecar) {
-    LOG_DBG("SCT", "Using translated HTML: %s", translatedPath.c_str());
-  } else if (!ensureChapterHtml(chapterHtmlPath, htmlCached)) {
-    return false;
-  }
-  const bool reusedHtml = htmlCached;
-  // Bind (no copy) to whichever source the parser will read.
-  const std::string& parseSource = usingTranslatedSidecar ? translatedPath : chapterHtmlPath;
-
-  // Resolve the translation presence only now: for a plugin-translated book the answer lives INSIDE
-  // the chapter HTML, so it cannot be known before the file above exists. This is the value stamped
-  // into the header and the one the layout is keyed on, so it has to be the authoritative one --
-  // never hasTranslation()'s "not knowable yet" default.
-  bool translatedSource;
-  // The half of the answer that is immutable for this book file, memoized into the header so later
-  // loads need no scan. False also means "this build did not look" (the sidecar path) -- see
-  // writeSectionFileHeader and the load-side note on when that is safe to trust.
-  bool embeddedTranslation = false;
-  if (usingTranslatedSidecar) {
-    translatedSource = true;  // a committed sidecar is bilingual by construction; no scan needed
-  } else if (translationPresence_ != TranslationPresence::Unknown) {
-    // Already resolved over this same file -- typically by the reader's fallback gate moments ago,
-    // or by a previous build of this Section. Reuse it rather than scanning twice per chapter.
-    translatedSource = translationPresence_ == TranslationPresence::Yes;
-    embeddedTranslation = translatedSource;
+  const bool reusedHtml = hasTranslatedSidecar() || Storage.exists(htmlPath.c_str());  // Lingua
+  bool htmlCached = reusedHtml;
+  if (reusedHtml) {
+    LOG_DBG("SCT", "Reusing cached HTML %s", htmlPath.c_str());
   } else {
-    embeddedTranslation = lingua::content::htmlHasTranslatedBlock(parseSource, epub->getLanguage());
-    translatedSource = embeddedTranslation;
-    translationPresence_ = translatedSource ? TranslationPresence::Yes : TranslationPresence::No;
-  }
+    Storage.mkdir(htmlDir.c_str());
 
-  // Per-chapter auto-fallback: a filtering layout on a chapter with no translated content would
-  // filter for translated words that do not exist and render a blank chapter. Lay this chapter out
-  // as Both so it still renders. This is a layout/cache-key decision only -- the persisted
-  // display-mode setting is untouched (per-chapter), and the reader (which owns the user-facing
-  // toast) has already decided whether to notify on entry. The downgrade goes through the SAME
-  // effectiveLayout() that loadSectionFile() keys on, off the same translatedSource observation that
-  // is stamped into the header, so build and lookup can never disagree.
-  const LinguaLayout effectiveLinguaLayout = effectiveLayout(spec.linguaLayout, translatedSource);
-  if (effectiveLinguaLayout != spec.linguaLayout) {
-    LOG_DBG("SCT", "No translation for spine %d; laying out with the Both layout", spineIndex);
+    // Retry logic for SD card timing issues
+    bool streamed = false;
+    uint32_t fileSize = 0;
+    for (int attempt = 0; attempt < 3 && !streamed; attempt++) {
+      if (attempt > 0) {
+        LOG_DBG("SCT", "Retrying stream (attempt %d)...", attempt + 1);
+        delay(50);  // Brief delay before retry
+      }
+
+      // Remove any incomplete file from previous attempt before retrying
+      if (Storage.exists(tmpHtmlPath.c_str())) {
+        Storage.remove(tmpHtmlPath.c_str());
+      }
+
+      HalFile tmpHtml;
+      if (!Storage.openFileForWrite("SCT", tmpHtmlPath, tmpHtml)) {
+        continue;
+      }
+      // Larger chunks mean far fewer SD writes inflating the HTML; a 1KB chunk turned a 584KB
+      // single-spine novel into ~570 tiny writes (multi-second). 8KB keeps the transient buffers
+      // small while cutting the write count 8x.
+      streamed = epub->readItemContentsToStream(localPath, tmpHtml, 8192);
+      fileSize = tmpHtml.size();
+      // Explicitly close() file before calling Storage.remove()
+      tmpHtml.close();
+
+      // If streaming failed, remove the incomplete file immediately
+      if (!streamed && Storage.exists(tmpHtmlPath.c_str())) {
+        Storage.remove(tmpHtmlPath.c_str());
+        LOG_DBG("SCT", "Removed incomplete temp file after failed attempt");
+      }
+    }
+
+    if (!streamed) {
+      LOG_ERR("SCT", "Failed to stream item contents to temp file after retries");
+      return false;
+    }
+
+    LOG_DBG("SCT", "Streamed temp HTML to %s (%d bytes)", tmpHtmlPath.c_str(), fileSize);
+
+    // Promote to the persistent HTML cache immediately -- the inflate is complete and the bytes are
+    // valid regardless of whether the layout build finishes, so reopening (even a window-only spine
+    // that never finalizes its .bin) skips re-inflation. If the rename fails we just parse the temp.
+    if (Storage.rename(tmpHtmlPath.c_str(), htmlPath.c_str())) {
+      htmlCached = true;
+    } else {
+      LOG_DBG("SCT", "Failed to promote HTML cache; parsing from temp");
+    }
   }
-  // The header cache-key and the parser both key on the effective (post-fallback) layout.
-  ReaderRenderSpec effectiveSpec = spec;
-  effectiveSpec.linguaLayout = effectiveLinguaLayout;
-  // ... and the translation font is only keyed where translated words reach the page; see
-  // keyedTranslationFontId(). loadSectionFile() normalizes the lookup the same way.
-  effectiveSpec.translationFontId = lingua::keyedTranslationFontId(spec.translationFontId, effectiveLinguaLayout);
-  effectiveSpec.annotationFontId = lingua::keyedAnnotationFontId(spec.annotationFontId, effectiveLinguaLayout);
-  effectiveSpec.wordLensKey = lingua::keyedWordLensKey(spec.wordLensKey, effectiveLinguaLayout);
 
   if (!Storage.openFileForWrite("SCT", binTmpPath(), file)) {
     if (!reusedHtml) Storage.remove(tmpHtmlPath.c_str());
     return false;
   }
-  // Header is written with the incomplete-version sentinel; finalizeBuild() commits it. The
-  // effective (post-fallback) layout plus whether the source carried translations is what actually
-  // shaped these pages, and is what the next load keys on.
-  writeSectionFileHeader(effectiveSpec, translatedSource, embeddedTranslation);
+  // Header is written with the incomplete-version sentinel; finalizeBuild() commits it.
+  writeSectionFileHeader(spec);
+  linguaWriteHeader(spec, htmlCached ? htmlPath : tmpHtmlPath);  // Lingua
 
   auto ctx = makeUniqueNoThrow<BuildContext>();
   if (!ctx) {
@@ -684,7 +418,8 @@ bool Section::startBuild(const ReaderRenderSpec& spec, const std::function<void(
   ctx->reusedHtml = htmlCached;
   ctx->htmlPath = htmlPath;
   ctx->tmpHtmlPath = tmpHtmlPath;
-  ctx->parsePath = parseSource;
+  ctx->parsePath = htmlCached ? htmlPath : tmpHtmlPath;
+  linguaRedirectParse(ctx->parsePath);  // Lingua
 
   // Derive the content base directory and image cache path prefix for the parser
   const size_t lastSlash = localPath.find_last_of('/');
@@ -737,13 +472,7 @@ bool Section::startBuild(const ReaderRenderSpec& spec, const std::function<void(
             {this->onPageComplete(std::move(page)), paragraphIndex, listItemIndex, visibleTextOffset});
       },
       spec.embeddedStyle, ctxPtr->contentBase, ctxPtr->imageBasePath, spec.imageRendering, std::move(tocAnchors),
-      popupFn, ctxPtr->cssParser, effectiveLinguaLayout, epub->getLanguage(),
-      // The NORMALIZED ids, the same ones the header is keyed on: the parser measures translated
-      // lines and annotation rows with them, so anything that zeroes one for the key must zero it for
-      // the layout too.
-      effectiveSpec.translationFontId, effectiveSpec.annotationFontId,
-      // Not keyed: the sentence aligner is a pure function of the two texts (see ReaderRenderSpec).
-      spec.interlinearPairFn);
+      popupFn, ctxPtr->cssParser);
   if (!ctx->parser) {
     LOG_ERR("SCT", "OOM: ChapterHtmlSlimParser");
     if (ctx->cssParser) ctx->cssParser->clear();
@@ -754,14 +483,9 @@ bool Section::startBuild(const ReaderRenderSpec& spec, const std::function<void(
   }
 
   ctx->parser->setTextSpacing(spec.characterSpacing, spec.wordSpacingPercent);
-  // Lingua: Word Lens glosses only with a pack behind the key (keyedWordLensKey normalizes it).
-  ctx->parser->setWordLensSource(effectiveSpec.wordLensKey != 0 ? spec.wordLensSource : nullptr);
   ctx->parser->setParagraphIndentSpaces(spec.paragraphIndentSpaces);
-  ctx->parser->setLinguaTranslatedSidecar(usingTranslatedSidecar);  // Lingua: our inserted blocks
+  linguaConfigureParser(*ctx->parser);  // Lingua
   Hyphenator::setPreferredLanguage(epub->getLanguage());
-  // Clear any translated-language slot left by a previous build; the slim parser repopulates it
-  // from each translated block's lang= as it parses, so it never leaks across books/sections.
-  Hyphenator::setTranslatedLanguage("");
   build_ = std::move(ctx);
 
   if (!build_->parser->beginParse()) {
@@ -801,7 +525,10 @@ bool Section::buildSomeMore(const int maxPages, bool (*yieldNow)()) {
   }
 }
 
-bool Section::hasHtmlCache() const { return Storage.exists(getCachedHtmlPath().c_str()); }
+bool Section::hasHtmlCache() const {
+  const std::string htmlPath = epub->getCachePath() + "/html/" + std::to_string(spineIndex) + ".html";
+  return Storage.exists(htmlPath.c_str());
+}
 
 std::optional<uint16_t> Section::findAnchorDuringBuild(const std::string& anchor) const {
   if (!build_ || !build_->parser) return std::nullopt;
@@ -1205,12 +932,7 @@ std::string Section::getTextFromSectionFile() {
     for (const auto& el : p->elements) {
       if (el->getTag() == TAG_PageLine) {
         const auto& line = static_cast<const PageLine&>(*el);
-        // Skip editorial rows the reader inserted itself. Under LinguaLayout::Interlinear an Annotation
-        // row is a fragment of translated text, so including it would interleave two languages in
-        // every consumer of this text (the QR page-text view, bookmark summaries). Scoped to Annotation
-        // only: Translation rows ARE part of the chapter under the Both layout (Interleaved), and
-        // dropping them would change that mode's behaviour.
-        if (line.fontRole == LineFontRole::Annotation) continue;
+        if (line.fontRole == LineFontRole::Annotation) continue;  // Lingua
         if (line.getBlock()) {
           const auto& block = *line.getBlock();
           for (uint16_t i = 0; i < block.wordCount(); i++) {

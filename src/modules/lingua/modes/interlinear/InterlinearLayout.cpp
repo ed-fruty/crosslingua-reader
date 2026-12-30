@@ -1,5 +1,4 @@
 #include <Epub/parsers/ChapterHtmlSlimParser.h>
-#include <Epub/parsers/ParagraphBoundary.h>
 #include <FsHelpers.h>
 #include <GfxRenderer.h>
 #include <HalStorage.h>
@@ -23,6 +22,7 @@
 #include "Epub/htmlEntities.h"
 #include "Epub/hyphenation/Hyphenator.h"
 #include "fontIds.h"
+#include "modules/lingua/services/ParagraphBoundary.h"
 #include "modules/lingua/services/TranslatedContentDetector.h"
 void ChapterHtmlSlimParser::makePagesInterlinearMode() {
   if (!currentTextBlock || currentTextBlock->isEmpty()) return;
@@ -56,82 +56,14 @@ void ChapterHtmlSlimParser::makePagesInterlinearMode() {
 }
 
 namespace {
-
-// The WORD stream of a block whose token stream may not be one token per word.
-//
-// Focus Reading (ParsedText::addWord) splits every word into a BOLD PREFIX plus a regular tail
-// marked wordIsFocusSuffix, so "Ok" is stored as "O" + "k". extractLine concatenates the tail back
-// before a line leaves ParsedText, which is why the tooltip — which reads laid-out page words — and
-// every earlier version of the Interlinear pairing saw whole words. Feeding the raw token array to
-// the sentence pairing instead gives it a DIFFERENT text: "Ok." becomes "O" "k" ".", whose match key
-// is "O k" (3 bytes) rather than "Ok" (2), so mergeJunkSentences stops folding it and the sentence
-// gets an annotation row and a forced line break the tooltip does not give it. The two consumers
-// SentencePairing.h promises one answer to then disagree, and only when Focus Reading is on.
-//
-// So: merge exactly what extractLine merges, and keep the token index of each merged word so the
-// annotations coming back in merged-word space can be turned into the token indices layout needs.
-struct MergedWordStream {
-  std::string arena;              // NUL-separated merged words; EMPTY on the no-split fast path
-  std::vector<const char*> ptrs;  // one entry per merged WORD, pointing at arena or at the block
-  std::vector<uint16_t> toToken;  // merged index -> first token index; EMPTY means the two coincide
-
-  // Token index for merged index `merged`. Also correct for an EXCLUSIVE end index: merged word
-  // `merged` starts at the token one past the end of merged word `merged - 1`, and a past-the-end
-  // index maps to the token count.
-  size_t tokenAt(const size_t merged, const size_t tokenCount) const {
-    if (toToken.empty()) return std::min(merged, tokenCount);
-    return merged < toToken.size() ? toToken[merged] : tokenCount;
-  }
-};
-
-void buildMergedWordStream(const ParsedText& block, MergedWordStream& out) {
-  const size_t tokenCount = block.size();
-  out.arena.clear();
-  out.ptrs.clear();
-  out.toToken.clear();
-
-  size_t suffixTokens = 0;
-  size_t textBytes = 0;
-  for (size_t w = 0; w < tokenCount; w++) {
-    textBytes += block.wordViewAt(w).size();
-    if (block.wordIsFocusSuffixAt(w)) suffixTokens++;
-  }
-
-  // FAST PATH — Focus Reading off, or a block it did not split (already-bold or CJK text). Nothing
-  // to merge, so point straight at the block's own word strings and copy no bytes at all. This is
-  // every reader who has not turned the setting on, i.e. the default.
-  if (suffixTokens == 0) {
-    out.ptrs.reserve(tokenCount);
-    for (size_t w = 0; w < tokenCount; w++) out.ptrs.push_back(block.wordCStrAt(w));
-    return;
-  }
-
-  // SLOW PATH — one flat NUL-separated arena rather than a vector<std::string>: the paragraph's own
-  // text is a few KB, whereas one std::string header per word is 24 B before any heap the long words
-  // would need. Sized EXACTLY (every byte of text, one NUL per merged word) and reserved up front, so
-  // no append can reallocate; the pointers are still built from offsets afterwards rather than as we
-  // go, which keeps that a performance property and not a correctness one.
-  const size_t mergedCount = tokenCount - suffixTokens;
-  out.arena.reserve(textBytes + mergedCount);
-  out.toToken.reserve(mergedCount);
-  out.ptrs.reserve(mergedCount);
-  std::vector<uint32_t> offsets;
-  offsets.reserve(mergedCount);
-  for (size_t w = 0; w < tokenCount; w++) {
-    if (block.wordIsFocusSuffixAt(w) && !offsets.empty()) {
-      out.arena.pop_back();  // drop the terminator: this token continues the word before it
-      out.arena += block.wordViewAt(w);
-      out.arena.push_back('\0');
-      continue;
-    }
-    offsets.push_back(static_cast<uint32_t>(out.arena.size()));
-    out.toToken.push_back(static_cast<uint16_t>(w));
-    out.arena += block.wordViewAt(w);
-    out.arena.push_back('\0');
-  }
-  for (const uint32_t offset : offsets) out.ptrs.push_back(out.arena.data() + offset);
+// The pre-layout words of a block, for the sentence pairing. The pointers live as long as the block's
+// words do.
+std::vector<const char*> wordPointers(const ParsedText& block) {
+  std::vector<const char*> words;
+  words.reserve(block.size());
+  for (size_t w = 0; w < block.size(); w++) words.push_back(block.wordCStrAt(w));
+  return words;
 }
-
 }  // namespace
 
 namespace {
@@ -476,7 +408,7 @@ void ChapterHtmlSlimParser::emitInterlinearPair(std::vector<InterlinearRun>& run
 // WHY THE PAIRING STILL RUNS FIRST: sentence boundaries are what rule 4 is defined in terms of, and
 // they can only be read off the PRE-layout token stream in logical order (buildMergedWordStream).
 // What changed is only what the resulting indices are USED for — they no longer constrain line
-// breaking, they are handed to layout as TRACKED WORDS (ParsedText::setTrackedWords) whose final
+// breaking, they are handed to layout as TRACKED WORDS (ParsedText::layoutTracked) whose final
 // line and x layout reports back.
 //
 // GEOMETRY: the strip is placed at the pre-advance currentPageNextY and y advances by exactly the
@@ -535,43 +467,22 @@ void ChapterHtmlSlimParser::renderInterlinear(std::unique_ptr<ParsedText> origBl
   // STEP 0 — pair sentences, then hand their start indices to layout as TRACKED words. They
   // constrain nothing; layout simply reports back which line each landed on and at what x.
   //
-  // The word arrays are read PRE-layout, straight out of both blocks in logical order. For the
-  // source that is a change of input (it used to be the laid-out lines) and a strictly cleaner one:
-  // no "dun-" hyphen fragments exist yet, which is the caveat the post-layout comment used to
-  // explain away. What it must NOT change is the tokenization, so both sides go through
-  // buildMergedWordStream: with Focus Reading on the raw token array is not words (see there), and
-  // the pairing has to be given the same words the tooltip splits or the two disagree about where a
-  // sentence begins. Both blocks, and the arenas, outlive this scope's use of the pointers and die
-  // well before layoutAndExtractLines mutates or erases the words.
+  // The words are read PRE-layout, straight out of both blocks in logical order, so there are no
+  // hyphen fragments yet and an index into them is a token index.
   int annotationCount = 0;
   // Filled by layout: where annotation k's source sentence actually starts (line, x, and whether it
   // opens that line).
   std::vector<ParsedText::TrackedWordPos> sentencePos;
+  std::vector<uint16_t> tracked;
   if (annotate) {
-    MergedWordStream srcWords;
-    buildMergedWordStream(*origBlock, srcWords);
-    MergedWordStream transWords;
-    buildMergedWordStream(*transBlock, transWords);
+    const std::vector<const char*> srcWords = wordPointers(*origBlock);
+    const std::vector<const char*> transWords = wordPointers(*transBlock);
 
     if (interlinearAnnotations.empty()) interlinearAnnotations.resize(INTERLINEAR_MAX_ANNOTATIONS);
-    if (!srcWords.ptrs.empty() && !transWords.ptrs.empty()) {
-      annotationCount = interlinearPairFn(srcWords.ptrs.data(), static_cast<int>(srcWords.ptrs.size()),
-                                          transWords.ptrs.data(), static_cast<int>(transWords.ptrs.size()),
-                                          interlinearAnnotations.data(), INTERLINEAR_MAX_ANNOTATIONS);
-    }
-
-    // Back from merged-word space into TOKEN space, which is the only space the rest of this
-    // function speaks: tracked words index the block's tokens, and buildAnnotationChunks re-emits
-    // transBlock tokens. A no-op when nothing was merged (toToken empty => identity). The mapping is
-    // strictly increasing, so the ascending contract checked below is neither created nor destroyed
-    // by it, and an empty translation span (start == end) stays empty.
-    const size_t srcTokenCount = origBlock->size();
-    const size_t transTokenCount = transBlock->size();
-    for (int k = 0; k < annotationCount; k++) {
-      InterlinearAnnotation& annotation = interlinearAnnotations[k];
-      annotation.sourceStartWord = static_cast<uint16_t>(srcWords.tokenAt(annotation.sourceStartWord, srcTokenCount));
-      annotation.transStartWord = static_cast<uint16_t>(transWords.tokenAt(annotation.transStartWord, transTokenCount));
-      annotation.transEndWord = static_cast<uint16_t>(transWords.tokenAt(annotation.transEndWord, transTokenCount));
+    if (!srcWords.empty() && !transWords.empty()) {
+      annotationCount = interlinearPairFn(srcWords.data(), static_cast<int>(srcWords.size()), transWords.data(),
+                                          static_cast<int>(transWords.size()), interlinearAnnotations.data(),
+                                          INTERLINEAR_MAX_ANNOTATIONS);
     }
 
     // ONE tracked word per annotation, in the same order, including a leading 0 (which reports
@@ -579,7 +490,6 @@ void ChapterHtmlSlimParser::renderInterlinear(std::unique_ptr<ParsedText> origBl
     // sentencePos[k]). The engine contracts for ascending order; verify rather than trust it,
     // because a non-ascending list would silently break the binary search in ParsedText. A violation
     // drops the whole paragraph back to plain source, the same graceful answer the RTL guard gives.
-    std::vector<uint16_t> tracked;
     tracked.reserve(static_cast<size_t>(annotationCount));
     for (int k = 0; k < annotationCount; k++) {
       if (k > 0 && interlinearAnnotations[k].sourceStartWord <= interlinearAnnotations[k - 1].sourceStartWord) {
@@ -590,7 +500,6 @@ void ChapterHtmlSlimParser::renderInterlinear(std::unique_ptr<ParsedText> origBl
       }
       tracked.push_back(interlinearAnnotations[k].sourceStartWord);
     }
-    origBlock->setTrackedWords(std::move(tracked));  // layout sizes + fills sentencePos itself
   }
 
   // STEP 1 — lay the SOURCE out, completely unconstrained. This is byte-for-byte the layout
@@ -602,13 +511,13 @@ void ChapterHtmlSlimParser::renderInterlinear(std::unique_ptr<ParsedText> origBl
   // Words dropped to an arena OOM while either block was buffered: the parser's own latch only sees
   // currentTextBlock, so the paired blocks are checked here, before and after the source layout.
   if (origBlock->hadDroppedWords() || transBlock->hadDroppedWords()) layoutOom = true;
-  origBlock->layoutAndExtractLines(
+  origBlock->layoutTracked(
       renderer, fontId, effectiveWidth,
       [&srcLines, &sourceOffsets](std::unique_ptr<TextBlock> line, const uint32_t offset) {
         srcLines.push_back(std::move(line));
         sourceOffsets.push_back(offset);
       },
-      /*includeLastLine=*/true, characterSpacing, wordSpacingPercent, SIZE_MAX, &stopRequested, &sentencePos);
+      /*includeLastLine=*/true, characterSpacing, wordSpacingPercent, &stopRequested, std::move(tracked), sentencePos);
   if (origBlock->hadDroppedWords()) layoutOom = true;
   if (srcLines.empty()) return;
 

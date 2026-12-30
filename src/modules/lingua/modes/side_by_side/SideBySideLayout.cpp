@@ -1,5 +1,4 @@
 #include <Epub/parsers/ChapterHtmlSlimParser.h>
-#include <Epub/parsers/ParagraphBoundary.h>
 #include <FsHelpers.h>
 #include <GfxRenderer.h>
 #include <HalStorage.h>
@@ -24,6 +23,7 @@
 #include "Epub/htmlEntities.h"
 #include "Epub/hyphenation/Hyphenator.h"
 #include "fontIds.h"
+#include "modules/lingua/services/ParagraphBoundary.h"
 #include "modules/lingua/services/TranslatedContentDetector.h"
 void ChapterHtmlSlimParser::makePagesTableMode() {
   if (!currentTextBlock || currentTextBlock->isEmpty()) return;
@@ -122,7 +122,7 @@ void ChapterHtmlSlimParser::renderSideBySide(std::unique_ptr<ParsedText> sourceB
       /*includeLastLine=*/true, characterSpacing, wordSpacingPercent);
   transBlock->layoutAndExtractLines(
       renderer, fontId, colWidth,
-      [&transLines](std::unique_ptr<TextBlock> line) { transLines.push_back(std::move(line)); },
+      [&transLines](std::unique_ptr<TextBlock> line, uint32_t) { transLines.push_back(std::move(line)); },
       /*includeLastLine=*/true, characterSpacing, wordSpacingPercent);
   if (sourceBlock->hadDroppedWords() || transBlock->hadDroppedWords()) layoutOom = true;
 
@@ -266,7 +266,7 @@ void ChapterHtmlSlimParser::appendSideBySideNoTranslationMarkerIfUnpaired() {
   // Text Anti-Aliasing being off, which grey does not), and reads as editorial furniture in every
   // colour setting. EpdFontFamily::getFont() falls back to the regular face when a family ships no
   // italic, which is exactly the old appearance rather than a wrong one.
-  const char* marker = tr(STR_NO_TRANSLATION);
+  const char* marker = tr(STR_LINGUA_NO_TRANSLATION);
   std::string markerWord;
   for (const char* p = marker;; ++p) {
     if (*p == ' ' || *p == '\0') {

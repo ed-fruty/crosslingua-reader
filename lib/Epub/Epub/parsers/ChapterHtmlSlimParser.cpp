@@ -13,7 +13,6 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
-#include <cstdint>
 #include <iterator>
 #include <new>
 
@@ -24,8 +23,6 @@
 #include "Epub/converters/ImageDimsProbe.h"
 #include "Epub/converters/ImageToFramebufferDecoder.h"
 #include "Epub/htmlEntities.h"
-#include "Epub/hyphenation/Hyphenator.h"
-#include "modules/lingua/services/TranslatedContentDetector.h"
 
 // Minimum file size (in bytes) to show indexing popup - smaller chapters don't benefit from it
 constexpr size_t MIN_SIZE_FOR_POPUP = 10 * 1024;  // 10KB
@@ -214,8 +211,6 @@ void ChapterHtmlSlimParser::pushBlockTextStyleEntry(const CssStyle& cssStyle) {
 
   StyleStackEntry entry;
   entry.depth = depth;
-  // Lingua: a style entry must not end the translated state the enclosing entries carry.
-  entry.isTranslatedBlock = !inlineStyleStack.empty() && inlineStyleStack.back().isTranslatedBlock;
   if (cssStyle.hasFontWeight()) {
     entry.hasBold = true;
     entry.bold = cssStyle.fontWeight == CssFontWeight::Bold;
@@ -406,15 +401,14 @@ void ChapterHtmlSlimParser::openBoxScope(BlockStyle& ownStyle, const CssStyle& c
   pad(ownStyle.paddingLeft, box.sides[3]);
   box.padTop = ownStyle.paddingTop;
   box.padBottom = ownStyle.paddingBottom;
-  box.linguaFilteredAtOpen = linguaFilteredWords;  // Lingua
+  linguaOnBoxOpen();  // Lingua
   boxScopes.push_back(box);
 }
 
 void ChapterHtmlSlimParser::closeBoxScope() {
   BoxScope box = boxScopes.back();
   boxScopes.pop_back();
-  // Lingua: no frame around a block whose words the layout dropped; an empty one still draws.
-  if (box.top < 0 && linguaFilteredWords != box.linguaFilteredAtOpen) return;
+  if (box.top < 0 && linguaBoxTextDropped()) return;  // Lingua
   if (box.top < 0 && !box.continued) {
     // An element without content (a rule drawn with borders) gets its own height.
     // Its spacing still sits on the empty text block; consume it here instead.
@@ -479,7 +473,7 @@ uint8_t ChapterHtmlSlimParser::dropCapLines(const CssStyle& style) {
 void ChapterHtmlSlimParser::armFirstLetterDropCap(const char* tagName, const std::string& classAttr,
                                                   const char* idAttr) {
   if (!cssParser || !cssParser->hasFirstLetterRules() || tableDepth > 0 || dropCap.length > 0) return;
-  if (!linguaAllowsDropCaps()) return;  // Lingua
+  if (!linguaAllowsDropCap()) return;  // Lingua
   const auto elementDepth = static_cast<size_t>(depth);
   const CssStyle firstLetter = cssParser->resolveStyle(tagName, classAttr, idAttr, cssAncestors.data(),
                                                        elementDepth <= MAX_CSS_ANCESTORS ? elementDepth : 0, true);
@@ -527,11 +521,9 @@ void ChapterHtmlSlimParser::cancelDropCapToWord() {
 
 void ChapterHtmlSlimParser::layoutCurrentBlock(const bool includeLastLine) {
   if (stopRequested) return;
-  int layoutFontId = prepareBlockFont(
+  const LinguaRoleScope linguaRole(*this);  // Lingua
+  const int layoutFontId = prepareBlockFont(
       *currentTextBlock, inlineSize.valid ? inlineSize.scale : currentTextBlock->getBlockStyle().fontScale);
-  layoutLineRole = currentLineRole();  // Lingua
-  if (layoutFontId == fontId)
-    layoutFontId = fontIdForRole(layoutLineRole);  // Lingua: an unsized block takes its role's font
   const int horizontalInset = currentTextBlock->getBlockStyle().totalHorizontalInset();
   const uint16_t effectiveWidth =
       (horizontalInset < viewportWidth) ? static_cast<uint16_t>(viewportWidth - horizontalInset) : viewportWidth;
@@ -546,7 +538,7 @@ void ChapterHtmlSlimParser::layoutCurrentBlock(const bool includeLastLine) {
   const auto emitLine = [this, &applyTopSpacing](std::unique_ptr<TextBlock> textBlock, const uint32_t offset) {
     if (stopRequested) return;
     applyTopSpacing();
-    addLineToPage(std::move(textBlock), offset, layoutLineRole);
+    addLineToPage(std::move(textBlock), offset);
   };
   layoutParagraph = currentTextBlock.get();
   if (dropCap.length > 0 && dropCap.spanDepth < 0 && !currentTextBlock->isEmpty()) {
@@ -670,44 +662,9 @@ void ChapterHtmlSlimParser::setCurrentPageVisibleOffset(const uint32_t offset) {
   currentPageVisibleOffsetSet = true;
 }
 
-// Lingua: the ONE paragraph-index rule. Every context that opens a content block routes through
-// here, so a change to the rule cannot land in one caller and miss another. See the header.
-void ChapterHtmlSlimParser::claimParagraphIndex(const bool isTranslated) {
-  currentBlockIsTranslated = isTranslated;
-  if (isTranslated) {
-    currentBlockParagraphIdx = static_cast<int16_t>(paragraphCounter - 1);
-  } else if (!currentBlockIndexAssigned) {
-    currentBlockParagraphIdx = paragraphCounter;
-    paragraphCounter++;
-    currentBlockIndexAssigned = true;
-  }
-}
-
 // flush the contents of partWordBuffer to currentTextBlock
 void ChapterHtmlSlimParser::flushPartWordBuffer() {
-  // Lingua: a <br>-opened block carries no language of its own; its first word settles it.
-  classifyBrOpenedBlock();
-
-  // Lingua: the top of the inline style stack carries whether the word being flushed
-  // belongs to a translated block (block-opening and inline tags stamp isTranslatedBlock onto
-  // their StyleStackEntry, and children inherit it through nesting).
-  const bool inTranslatedBlock = !inlineStyleStack.empty() && inlineStyleStack.back().isTranslatedBlock;
-
-  // Mode-based filtering: drop the word entirely so it never reaches the layout engine.
-  // See wordIsFiltered() above for the per-mode rules.
-  // Reset continuation on drop: a dropped word must not attach to the next (this also keeps the
-  // CJK MAX_WORD_SIZE split intact, since both halves of a split word carry the same block state
-  // and are filtered identically).
-  if (wordIsFiltered()) {
-    if (partWordBufferIndex > 0) {
-      linguaFilteredWords++;
-      currentBlockDroppedWord = true;
-    }
-    partWordBufferIndex = 0;
-    nextWordContinues = false;
-    return;
-  }
-
+  if (linguaDropsWord()) return;  // Lingua
   // Block creation failed (OOM): drop the buffered text; parseStep() is about
   // to fail the build via layoutOom.
   if (!currentTextBlock) {
@@ -758,7 +715,6 @@ void ChapterHtmlSlimParser::flushPartWordBuffer() {
     }
     linkId = currentFootnoteLinkId;
   }
-  currentTextBlock->setLinguaTranslatedInput(inTranslatedBlock, linguaInsideInsertedTranslation());  // Lingua
   // Inline font-size spans size their words apart from the block.
   float inlineScale = 0.0f;
   for (const auto& entry : inlineStyleStack) {
@@ -770,9 +726,9 @@ void ChapterHtmlSlimParser::flushPartWordBuffer() {
       inlineScale > 0.0f && (inlineSize.valid || inlineScale != currentTextBlock->getBlockStyle().fontScale)
           ? currentTextBlock->sizeSlotFor(std::clamp(inlineScale, 0.5f, 3.0f))
           : 0;
+  linguaTagInput();  // Lingua
   currentTextBlock->addWord(partWordBuffer, fontStyle, false, nextWordContinues, partWordVisibleOffset, linkId,
                             sizeSlot, effectivePreserveWhitespace);
-  currentTextBlock->setLinguaTranslatedInput(false);  // Lingua
   if (insideTableCell && !tableRowStacked) {
     tableRowTextBytes += wordBytes;
     size_t rowWords = currentTextBlock->size();
@@ -787,9 +743,9 @@ void ChapterHtmlSlimParser::flushPartWordBuffer() {
 }
 
 void ChapterHtmlSlimParser::breakTextLine(const BlockStyle& style) {
+  if (linguaBlockTextDropped()) return startNewTextBlock(style, false);  // Lingua
   const bool hasText = currentTextBlock && !currentTextBlock->isEmpty();
-  // Lingua: a block emptied by the layout's word filter is not a blank line.
-  if (!hasText && !currentBlockDroppedWord && currentPage && !currentPage->elements.empty()) {
+  if (!hasText && currentPage && !currentPage->elements.empty()) {
     const int lineHeight = renderer.getLineHeight(fontId, lineCompression);
     currentPageNextY = static_cast<int16_t>(std::min<int>(viewportHeight, currentPageNextY + lineHeight));
   }
@@ -800,8 +756,9 @@ void ChapterHtmlSlimParser::breakTextLine(const BlockStyle& style) {
 // start a new text block if needed
 void ChapterHtmlSlimParser::startNewTextBlock(const BlockStyle& blockStyle, const bool paragraphEnd) {
   if (stopRequested) return;
-  if (paragraphEnd) currentBlockDroppedWord = false;  // Lingua: an element boundary, not a <br>
-  nextWordContinues = false;                          // New block = new paragraph, no continuation
+  // Lingua
+  if (paragraphEnd) currentBlockDroppedWord = false;
+  nextWordContinues = false;  // New block = new paragraph, no continuation
   if (currentTextBlock) {
     // already have a text block running and it is empty - just reuse it
     if (currentTextBlock->isEmpty()) {
@@ -830,7 +787,7 @@ void ChapterHtmlSlimParser::startNewTextBlock(const BlockStyle& blockStyle, cons
       return;
     }
 
-    makePagesForFlushedBlock(paragraphEnd);  // Lingua: the pairing layouts route through their own builder
+    linguaMakePages(paragraphEnd);  // Lingua
     if (stopRequested) return;
   }
   // If the pending anchor is a TOC chapter boundary, force a page break after the previous
@@ -853,13 +810,7 @@ void ChapterHtmlSlimParser::startNewTextBlock(const BlockStyle& blockStyle, cons
   }
   wordsExtractedInBlock = 0;
   listItemBulletOnly = false;
-  // Lingua: a fresh physical text block has not been assigned a paragraph index yet. The
-  // next content block-open (original) that lands on it claims the index and advances the counter;
-  // nested opens that reuse this same block (empty / li-bullet reuse paths above) leave the flag set
-  // and inherit the index, so exactly one index is consumed per distinct content block.
-  currentBlockIndexAssigned = false;
-  currentBlockOpenedByBr = false;
-  currentBlockDroppedWord = false;
+  linguaOnFreshBlock();  // Lingua
 }
 
 void ChapterHtmlSlimParser::emitHorizontalRule(const BlockStyle& blockStyle) {
@@ -1375,7 +1326,8 @@ void XMLCALL ChapterHtmlSlimParser::startElement(void* userData, const XML_Char*
   if (self->insideBody && (self->nonVisibleTextDepth > 0 || isNonVisibleTextTag(name))) {
     self->nonVisibleTextDepth++;
   }
-  self->linguaOnElementStart(name, atts);  // Lingua: a sidecar's inserted translations are not original text
+
+  self->linguaOnElementStart(name, atts);  // Lingua
 
   // Middle of skip
   if (self->skipUntilDepth < self->depth) {
@@ -1391,12 +1343,9 @@ void XMLCALL ChapterHtmlSlimParser::startElement(void* userData, const XML_Char*
   }
 
   // Extract class, style, id, dir and hidden attributes for CSS/RTL processing
-  // Lingua: also lang / xml:lang. langAttr detects translated paragraphs (Calibre and CrossPoint emit translated blocks
-  // with a lang= / xml:lang= attribute differing from the book's primary language declared in content.opf).
   std::string classAttr;
   std::string styleAttr;
   std::string dirAttr;
-  const char* langAttr = nullptr;
   const char* idAttr = "";
   bool hasHiddenAttr = false;
   if (atts != nullptr) {
@@ -1430,34 +1379,10 @@ void XMLCALL ChapterHtmlSlimParser::startElement(void* userData, const XML_Char*
         }
       } else if (strcmp(atts[i], "dir") == 0) {
         dirAttr = atts[i + 1];
-      } else if (strcmp(atts[i], "lang") == 0 || strcmp(atts[i], "xml:lang") == 0) {
-        langAttr = atts[i + 1];
       } else if (strcmp(atts[i], "hidden") == 0) {
         hasHiddenAttr = true;
       }
     }
-  }
-
-  // Lingua: determine whether this element introduces (or sits inside) a translated block.
-  // Skip html/body to avoid false-positives from a document-level lang (e.g. <html lang="en">).
-  // The language comparison itself is lingua::content::isTranslatedLangTag -- the SAME predicate
-  // Section's per-chapter "does this chapter have a translation" gate scans with, so the gate can
-  // never enable a layout that finds nothing to filter (or refuse one that would have worked).
-  // It compares primary subtags case-insensitively, so `uk-UA` in an `en` book is translated while
-  // `en-GB` in an `en` book is not.
-  const bool langTagAllowed = strcmp(name, "html") != 0 && strcmp(name, "body") != 0;
-  const bool isExplicitTranslated =
-      langTagAllowed && lingua::content::isTranslatedLangTag(langAttr, self->bookPrimaryLang.c_str());
-  const bool inheritedTranslated = !self->inlineStyleStack.empty() && self->inlineStyleStack.back().isTranslatedBlock;
-  const bool currentIsTranslated = isExplicitTranslated || inheritedTranslated;
-
-  // Point the Hyphenator's translated slot at this block's language so its words hyphenate with
-  // their own script's rules (the primary/book hyphenator rejects every word in the other script).
-  // Baked into section.bin at layout time; the lang= here is the one TranslationHtmlRewriter emits.
-  // Set at block-open (before this block's words lay out); guarded so it re-resolves only on change.
-  if (isExplicitTranslated && self->translatedHyphenLang != langAttr) {
-    self->translatedHyphenLang = langAttr;
-    Hyphenator::setTranslatedLanguage(langAttr);
   }
 
   auto centeredBlockStyle = BlockStyle();
@@ -1556,15 +1481,9 @@ void XMLCALL ChapterHtmlSlimParser::startElement(void* userData, const XML_Char*
       self->makePages();
       self->currentTextBlock.reset();
     }
-    // Lingua: dropping the block here bypasses startNewTextBlock, which is the only other place the
-    // paragraph-index latch is cleared. Left set, the first container AFTER the table would find it
-    // still true, claim no index of its own, and share the index of the paragraph BEFORE the table --
-    // two paragraphs under one index, which the overlays then group as one.
-    self->currentBlockIndexAssigned = false;
-    self->currentBlockOpenedByBr = false;
-    self->currentBlockDroppedWord = false;
     self->flushPendingAnchor();
     self->inlineSize = InlineSizeState{};
+    self->linguaOnFreshBlock();  // Lingua
     self->dropCap.firstLetterPending = false;
     self->pushBlockTextStyleEntry(cssStyle);
     self->tableDepth = 1;
@@ -1996,11 +1915,8 @@ void XMLCALL ChapterHtmlSlimParser::startElement(void* userData, const XML_Char*
         self->startNewTextBlock(self->blockStyleStack.back()
                                     .getCombinedBlockStyle(centeredBlockStyle, BlockStyle::CombineAxis::Horizontal)
                                     .withoutBottom());
-        // Lingua: the alt text is a paragraph of its own on the page, so it has to claim its own
-        // index. Without this it kept the PREVIOUS paragraph's index and the overlays grouped the
-        // "[Image: ...]" line together with the paragraph before it.
-        self->claimParagraphIndex(currentIsTranslated);
         self->italicUntilDepth = std::min(self->italicUntilDepth, self->depth);
+        self->linguaClaimBlock();  // Lingua
         self->depth += 1;
         self->syntheticCharacterData = true;
         self->characterData(userData, alt.c_str(), alt.length());
@@ -2102,7 +2018,6 @@ void XMLCALL ChapterHtmlSlimParser::startElement(void* userData, const XML_Char*
       entry.depth = self->depth;
       entry.hasTextDecoration = true;
       entry.textDecoration = CssTextDecoration::Underline;
-      entry.isTranslatedBlock = currentIsTranslated;  // Lingua: inherit from enclosing block
       applyInlinePresentationToEntry(entry, cssStyle);
       applyDirectionToEntry(entry, cssStyle);
       applyVerticalAlignToEntry(entry, cssStyle);
@@ -2150,13 +2065,6 @@ void XMLCALL ChapterHtmlSlimParser::startElement(void* userData, const XML_Char*
     if (self->embeddedStyle && cssStyle.hasTextAlign()) {
       headerBlockStyle.alignment = cssStyle.textAlign;
     }
-    // Lingua: push a no-op inline-style marker so child inline tags inherit
-    // isTranslatedBlock through nesting. It carries no style bits, so it does not affect
-    // effective styles; it is popped by the generic inline-pop in endElement.
-    StyleStackEntry translationEntry;
-    translationEntry.depth = self->depth;
-    translationEntry.isTranslatedBlock = currentIsTranslated;
-    self->inlineStyleStack.push_back(translationEntry);
     self->applyBlockFontScale(headerBlockStyle, cssStyle, name);
     headerBlockStyle.keepWithNext = true;
     self->openBoxScope(headerBlockStyle, cssStyle);
@@ -2165,16 +2073,10 @@ void XMLCALL ChapterHtmlSlimParser::startElement(void* userData, const XML_Char*
     self->pushBlockStyle(accumulated);
     self->startNewTextBlock(accumulated.withoutBottom());
     self->pushBlockTextStyleEntry(cssStyle);
+    self->linguaClaimBlock();  // Lingua
     self->armFirstLetterDropCap(name, classAttr, idAttr);
     self->boldUntilDepth = std::min(self->boldUntilDepth, self->depth);
     self->updateEffectiveInlineStyle();
-    // Lingua: stamp the paragraph index AFTER startNewTextBlock so the previous block is
-    // flushed under the previous translation state. The counter advances once per content-bearing
-    // original block at ANY nesting depth: the FIRST open to claim a freshly-created text block
-    // takes the next index (currentBlockIndexAssigned latches so nested opens reusing the same empty
-    // block inherit it instead of double-counting). A translated block never advances the counter;
-    // it pairs with the most recent original paragraph (paragraphCounter - 1).
-    self->claimParagraphIndex(currentIsTranslated);
   } else if (matches(name, BLOCK_TAGS, std::size(BLOCK_TAGS))) {
     if (strcmp(name, "br") == 0) {
       if (self->partWordBufferIndex > 0) {
@@ -2182,18 +2084,13 @@ void XMLCALL ChapterHtmlSlimParser::startElement(void* userData, const XML_Char*
         self->flushPartWordBuffer();
       }
       self->breakTextLine(self->blockStyleStack.back().withoutTop().withoutBottom());
-      self->currentBlockOpenedByBr = true;  // Lingua: its first word classifies it
+      self->currentBlockOpenedByBr = true;  // Lingua
     } else {
       // Flush pending text before the new block, as the header and <br/> branches do.
       if (self->partWordBufferIndex > 0) {
         self->flushPartWordBuffer();
       }
       self->currentCssStyle = cssStyle;
-      // Lingua: push a no-op inline-style marker for isTranslatedBlock propagation.
-      StyleStackEntry translationEntry;
-      translationEntry.depth = self->depth;
-      translationEntry.isTranslatedBlock = currentIsTranslated;
-      self->inlineStyleStack.push_back(translationEntry);
       auto blockStyle = userAlignmentBlockStyle;
       self->applyBlockFontScale(blockStyle, cssStyle, name);
       self->openBoxScope(blockStyle, cssStyle);
@@ -2208,14 +2105,7 @@ void XMLCALL ChapterHtmlSlimParser::startElement(void* userData, const XML_Char*
       }
       self->pushBlockTextStyleEntry(cssStyle);
       self->updateEffectiveInlineStyle();
-      // Lingua: stamp the paragraph index AFTER startNewTextBlock so the previous block
-      // flushed inside it uses the previous translation state. The counter advances once per
-      // content-bearing original block at ANY nesting depth: the FIRST open to claim a freshly-
-      // created text block takes the next index (currentBlockIndexAssigned latches so nested opens
-      // reusing the same empty block inherit it instead of double-counting). A translated block
-      // never advances the counter; it pairs with the most recent original (paragraphCounter - 1).
-      self->claimParagraphIndex(currentIsTranslated);
-      self->linguaPrepareBlockMarker(name);  // Lingua: a translated / inserted item's marker
+      self->linguaOnBlockOpen(name);  // Lingua
       if (strcmp(name, "li") != 0) self->armFirstLetterDropCap(name, classAttr, idAttr);
 
       if (strcmp(name, "li") == 0) {
@@ -2253,8 +2143,6 @@ void XMLCALL ChapterHtmlSlimParser::startElement(void* userData, const XML_Char*
       self->nextWordContinues = true;
     }
     self->pushDecorationStyleEntry(CssTextDecoration::Underline, cssStyle);
-    // Lingua: inherit translated state (the helper does not know about it).
-    self->inlineStyleStack.back().isTranslatedBlock = currentIsTranslated;
   } else if (matches(name, LINETHROUGH_TAGS, std::size(LINETHROUGH_TAGS))) {
     // Flush buffer before style change so preceding text gets current style
     if (self->partWordBufferIndex > 0) {
@@ -2262,8 +2150,6 @@ void XMLCALL ChapterHtmlSlimParser::startElement(void* userData, const XML_Char*
       self->nextWordContinues = true;
     }
     self->pushDecorationStyleEntry(CssTextDecoration::LineThrough, cssStyle);
-    // Lingua: inherit translated state (the helper does not know about it).
-    self->inlineStyleStack.back().isTranslatedBlock = currentIsTranslated;
   } else if (matches(name, BOLD_TAGS, std::size(BOLD_TAGS))) {
     // Flush buffer before style change so preceding text gets current style
     if (self->partWordBufferIndex > 0) {
@@ -2276,7 +2162,6 @@ void XMLCALL ChapterHtmlSlimParser::startElement(void* userData, const XML_Char*
     entry.depth = self->depth;  // Track depth for matching pop
     entry.hasBold = true;
     entry.bold = true;
-    entry.isTranslatedBlock = currentIsTranslated;  // Lingua: inherit from enclosing block
     if (cssStyle.hasFontStyle()) {
       entry.hasItalic = true;
       entry.italic = cssStyle.fontStyle == CssFontStyle::Italic;
@@ -2298,7 +2183,6 @@ void XMLCALL ChapterHtmlSlimParser::startElement(void* userData, const XML_Char*
     entry.depth = self->depth;  // Track depth for matching pop
     entry.hasItalic = true;
     entry.italic = true;
-    entry.isTranslatedBlock = currentIsTranslated;  // Lingua: inherit from enclosing block
     if (cssStyle.hasFontWeight()) {
       entry.hasBold = true;
       entry.bold = cssStyle.fontWeight == CssFontWeight::Bold;
@@ -2315,7 +2199,6 @@ void XMLCALL ChapterHtmlSlimParser::startElement(void* userData, const XML_Char*
     }
     StyleStackEntry entry;
     entry.depth = self->depth;
-    entry.isTranslatedBlock = currentIsTranslated;  // Lingua: inherit from enclosing block
     if (strcmp(name, "sup") == 0) {
       entry.hasSup = true;
       entry.sup = true;
@@ -2340,10 +2223,9 @@ void XMLCALL ChapterHtmlSlimParser::startElement(void* userData, const XML_Char*
     }
     // A floated or oversized span opening a paragraph is a hand-made drop cap.
     if (self->tableDepth == 0 && self->dropCap.length == 0 && self->dropCap.spanDepth < 0 &&
-        self->partWordBufferIndex == 0 && self->currentTextBlock && self->currentTextBlock->isEmpty() &&
-        self->linguaAllowsDropCaps() /* Lingua */) {
+        self->partWordBufferIndex == 0 && self->currentTextBlock && self->currentTextBlock->isEmpty()) {
       const uint8_t lines = dropCapLines(cssStyle);
-      if (lines > 0) {
+      if (lines > 0 && self->linguaAllowsDropCap()) {  // Lingua
         self->dropCap.spanDepth = self->depth;
         self->dropCap.lines = lines;
         self->dropCap.firstLetterPending = false;
@@ -2351,23 +2233,21 @@ void XMLCALL ChapterHtmlSlimParser::startElement(void* userData, const XML_Char*
             self->effectiveBold || (cssStyle.hasFontWeight() && cssStyle.fontWeight == CssFontWeight::Bold);
       }
     }
-    // Handle span and other inline elements for CSS styling. Lingua: an explicit lang= marker also
-    // pushes an entry, so the translated state propagates to children.
+    // Handle span and other inline elements for CSS styling.
     const bool inheritedTableTextAlign = self->tableDepth >= 1 && cssStyle.hasTextAlign();
     // <small>/<big> default to the browser's relative sizes.
     const float tagScale = strcmp(name, "small") == 0 ? 0.83f : (strcmp(name, "big") == 0 ? 1.2f : 0.0f);
     const bool sized = cssStyle.hasFontSize() || tagScale > 0.0f;
     if (sized || cssStyle.hasFontWeight() || cssStyle.hasFontStyle() || cssStyle.hasTextDecoration() ||
         cssStyle.hasSmallCaps() || cssStyle.defined.whiteSpace || cssStyle.hasDirection() ||
-        cssStyle.hasVerticalAlign() || inheritedTableTextAlign || isExplicitTranslated /* Lingua */) {
+        cssStyle.hasVerticalAlign() || inheritedTableTextAlign) {
       // Flush buffer before style change so preceding text gets current style
       if (self->partWordBufferIndex > 0) {
         self->flushPartWordBuffer();
         self->nextWordContinues = true;
       }
       StyleStackEntry entry;
-      entry.depth = self->depth;                      // Track depth for matching pop
-      entry.isTranslatedBlock = currentIsTranslated;  // Lingua: inherit or set
+      entry.depth = self->depth;  // Track depth for matching pop
       if (cssStyle.hasFontWeight()) {
         entry.hasBold = true;
         entry.bold = cssStyle.fontWeight == CssFontWeight::Bold;
@@ -2423,13 +2303,9 @@ void XMLCALL ChapterHtmlSlimParser::characterData(void* userData, const XML_Char
     return;
   }
 
-  // Collect ruby text instead of normal word processing. Lingua: skip the append when the
-  // enclosing block is dropped for the active mode — its base words never reach the text block, so
-  // the annotation has nothing to attach to (see the </rt> handler).
+  // Collect ruby text instead of normal word processing.
   if (self->collectingRubyText) {
-    if (!self->wordIsFiltered()) {
-      self->rubyTextBuffer.append(s, len);
-    }
+    self->rubyTextBuffer.append(s, len);
     return;
   }
 
@@ -2502,9 +2378,8 @@ void XMLCALL ChapterHtmlSlimParser::characterData(void* userData, const XML_Char
     // Initial-letter capture: a drop-cap span takes all of its text; ::first-letter takes
     // leading punctuation plus the block's first letter.
     const bool capturingSpan = self->dropCap.spanDepth >= 0;
-    if ((capturingSpan || (self->dropCap.firstLetterPending && !isWhitespace(s[i]) && self->partWordBufferIndex == 0 &&
-                           !self->insideFootnoteLink && self->currentTextBlock->isEmpty())) &&
-        !self->wordIsFiltered() /* Lingua: a dropped word has no initial letter */) {
+    if (capturingSpan || (self->dropCap.firstLetterPending && !isWhitespace(s[i]) && self->partWordBufferIndex == 0 &&
+                          !self->insideFootnoteLink && self->currentTextBlock->isEmpty())) {
       if (isWhitespace(s[i])) {
         // Several words: not an initial letter after all.
         if (self->dropCap.length > 0) self->cancelDropCapToWord();
@@ -2669,25 +2544,10 @@ void XMLCALL ChapterHtmlSlimParser::characterData(void* userData, const XML_Char
   // Keep token growth bounded: CSS-heavy spans can fragment text into many tiny
   // words, so flush earlier when embedded CSS is active. We still keep the
   // "exclude last line" behavior to preserve paragraph flow across chunks.
-  //
-  // NOT the lowered CSS ceiling under a PAIRED layout. In SideBySide and Interlinear the open block
-  // is an OPERAND of a pairing, not a paragraph: makePagesTableMode / makePagesInterlinearMode buffer
-  // the original and hand both halves to renderSideBySide / renderInterlinear at endElement. A
-  // mid-block flush escapes that entirely — it lays the prefix out here and pushes it straight to the
-  // page through addLineToPage, so an ORIGINAL loses its column / its annotation strips (source line
-  // directly under source line, which is exactly what LinguaLayout::Interlinear's alternation rule
-  // forbids) and a TRANSLATION is dumped into the main flow at BODY size, because currentLineRole()
-  // resolves to Body for both modes. Only the tail that survives to endElement is paired.
-  //
-  // The CSS ceiling is 320 tokens and Focus Reading splits every word of 2+ characters into two, so
-  // that fired at roughly 160 words — an ordinary long paragraph. The base ceiling still applies as
-  // the OOM backstop: it is the bound the untranslated path already lives with, and past it a broken
-  // pair is better than a heap exhaustion.
   const size_t blockWordCount = self->currentTextBlock->size();
-  const bool pairedLayout =
-      self->linguaLayout == LinguaLayout::SideBySide || self->linguaLayout == LinguaLayout::Interlinear;
-  const size_t softFlushThreshold =
-      (self->embeddedStyle && !pairedLayout) ? TEXT_BLOCK_SOFT_FLUSH_WORDS_WITH_CSS : TEXT_BLOCK_SOFT_FLUSH_WORDS;
+  const size_t softFlushThreshold = self->embeddedStyle && !self->linguaPairsBlocks()
+                                        ? TEXT_BLOCK_SOFT_FLUSH_WORDS_WITH_CSS
+                                        : TEXT_BLOCK_SOFT_FLUSH_WORDS;
   if (blockWordCount > softFlushThreshold && !self->inRuby) {
     LOG_DBG("EHP", "Text block soft flush (%u words)", static_cast<unsigned>(blockWordCount));
     self->makePages(/*includeLastLine=*/false);
@@ -2717,14 +2577,12 @@ void XMLCALL ChapterHtmlSlimParser::endElement(void* userData, const XML_Char* n
     self->nonVisibleTextDepth--;
   }
 
+  self->linguaOnElementEnd();  // Lingua
+
   // Ruby text: </rt> distributes ruby to base words, </ruby> resets ruby state
   if (strcmp(name, "rt") == 0) {
     self->collectingRubyText = false;
-    // Lingua: in a mode that drops this block (OrigOnly/TransOnly/PageTranslation/Tooltip), the base
-    // characters never became words, so baseWordCount would be 0 and the fallback below would walk
-    // back and glue this furigana onto the last SURVIVING word of an unrelated run. Skip the whole
-    // distribution instead; rubyTextBuffer is cleared below either way.
-    if (self->inRuby && self->currentTextBlock && !self->wordIsFiltered()) {
+    if (self->inRuby && self->currentTextBlock && !self->wordIsFiltered()) {  // Lingua
       const int currentWordCount = static_cast<int>(self->currentTextBlock->size());
       const int baseWordCount = currentWordCount - self->rubyStartWordIndex;
       std::string cleanRuby = trimAndNormalize(self->rubyTextBuffer);
@@ -2878,12 +2736,7 @@ void XMLCALL ChapterHtmlSlimParser::endElement(void* userData, const XML_Char* n
     if (!self->currentTextBlock) {
       LOG_ERR("EHP", "OOM: text block after table");
     }
-    // Lingua: same reason as the table open -- this fresh block is installed directly rather than
-    // through startNewTextBlock, so the latch has to be cleared by hand or the next paragraph
-    // inherits the pre-table index.
-    self->currentBlockIndexAssigned = false;
-    self->currentBlockOpenedByBr = false;
-    self->currentBlockDroppedWord = false;
+    self->linguaOnFreshBlock();  // Lingua
     self->wordsExtractedInBlock = 0;
   }
 
@@ -2899,8 +2752,7 @@ void XMLCALL ChapterHtmlSlimParser::endElement(void* userData, const XML_Char* n
 
   // Pop from inline style stack if we pushed an entry at this depth
   // This handles all inline elements: b, i, u, span, etc.
-  // Lingua: `while`: a block pushes its translated-state marker and its style entry at one depth.
-  while (!self->inlineStyleStack.empty() && self->inlineStyleStack.back().depth == self->depth) {
+  if (!self->inlineStyleStack.empty() && self->inlineStyleStack.back().depth == self->depth) {
     self->inlineStyleStack.pop_back();
     self->updateEffectiveInlineStyle();
   }
@@ -2923,20 +2775,6 @@ void XMLCALL ChapterHtmlSlimParser::endElement(void* userData, const XML_Char* n
       self->blockStyleStack.pop_back();
       // Start a new text block with the parent style to prevent subsequent bare text
       // from inheriting the closed block style (e.g. alignment or margins).
-      //
-      // Lingua: this close-side call is now the point at which the just-closed block is
-      // flushed — startNewTextBlock() routes a non-empty currentTextBlock through
-      // makePagesTableMode() in SideBySide (mode 5) or makePages() otherwise. Both READ
-      // currentBlockParagraphIdx / currentBlockIsTranslated, so those fields must still describe
-      // the block being closed and are intentionally NOT cleared here. The next content
-      // block-open overwrites both, and the EOF flush in finishParse() likewise relies on the last
-      // opened block's state surviving after all endElement callbacks have fired.
-      //
-      // Splitting on close does NOT double-count paragraphs: the fresh ParsedText created below
-      // resets currentBlockIndexAssigned to false, and the next block-open finds that block empty,
-      // takes the reuse early-return in startNewTextBlock (which leaves the latch untouched), and
-      // then claims exactly one index. A close is never itself a block-open, so it never advances
-      // paragraphCounter.
       // Vertical margins and paddings are stripped
       self->startNewTextBlock(self->blockStyleStack.back().withoutTop().withoutBottom());
       self->updateEffectiveInlineStyle();
@@ -3111,7 +2949,7 @@ bool ChapterHtmlSlimParser::finishParse() {
 
   // Process last page if there is still text
   if (currentTextBlock) {
-    makePagesForTrailingBlock();  // Lingua: makePages(), or the paired-layout drain
+    linguaMakeTrailingPages();  // Lingua
     if (stopRequested) return false;
     // Re-check: makePages() latches layoutOom for lines dropped DURING this
     // final layout, which the entry check above cannot have seen.
@@ -3180,6 +3018,7 @@ int ChapterHtmlSlimParser::prepareBlockFont(ParsedText& text, const float scale)
     text.setSizeSlotFontId(slot, fontIdForScale(text.sizeSlotScale(slot)));
   }
   blockStyle.fontId = layoutFontId == fontId ? 0 : layoutFontId;
+  if (layoutFontId == fontId) return fontIdForRole(layoutLineRole);  // Lingua
   return layoutFontId;
 }
 
@@ -3288,15 +3127,13 @@ void ChapterHtmlSlimParser::breakPageCarryingLines(const size_t carry, const siz
   paragraphLinesOnPage = static_cast<uint8_t>(paragraphLines);
 }
 
-void ChapterHtmlSlimParser::addLineToPage(std::unique_ptr<TextBlock> line, const uint32_t visibleOffset,
-                                          const LineFontRole role) {
+void ChapterHtmlSlimParser::addLineToPage(std::unique_ptr<TextBlock> line, const uint32_t visibleOffset) {
   if (stopRequested) return;
-  const int sectionFontId = fontIdForRole(role);  // Lingua: pitch follows the line's own font
-  const int lineFontId = line->blockFontId(sectionFontId);
+  const int fontId = fontIdForRole(layoutLineRole);  // Lingua
+  const int lineFontId = line->blockFontId(fontId);
   const int rubyShift = line->getRubyShift(renderer.getFontAscenderSize(lineFontId));
   // Taller inline words push the shared baseline down.
-  const int baseLineHeight =
-      renderer.getLineHeight(lineFontId, lineCompression) + line->extraAscent(renderer, sectionFontId);
+  const int baseLineHeight = renderer.getLineHeight(lineFontId, lineCompression) + line->extraAscent(renderer, fontId);
   const int lineHeight = baseLineHeight + rubyShift;
 
   if (!currentPage) {
@@ -3336,7 +3173,7 @@ void ChapterHtmlSlimParser::addLineToPage(std::unique_ptr<TextBlock> line, const
     LOG_ERR("EHP", "OOM: PageLine");
     return;
   }
-  stampLinguaLine(*pageLine, role);  // Lingua: paragraph index + font role
+  stampLinguaLine(*pageLine);  // Lingua
   currentPage->elements.push_back(std::move(pageLine));
   noteContent(currentPageNextY, currentPageNextY + lineHeight);
   currentPageNextY += lineHeight;
@@ -3354,11 +3191,8 @@ void ChapterHtmlSlimParser::makePages(const bool includeLastLine, const bool par
     LOG_ERR("EHP", "!! No text block to make pages for !!");
     return;
   }
-  if (linguaLayout == LinguaLayout::WordLens && wordLensSource) {  // Lingua
-    makePagesWordLens(includeLastLine, paragraphEnd);
-    return;
-  }
 
+  if (linguaMakesPages(includeLastLine, paragraphEnd)) return;  // Lingua
   // Latch before layout: startNewTextBlock() replaces the block right after
   // this returns, which would otherwise lose its dropped-words flag before
   // parseStep()/finishParse() get to check it.
@@ -3374,8 +3208,8 @@ void ChapterHtmlSlimParser::makePages(const bool includeLastLine, const bool par
   if (!currentTextBlock->isEmpty()) applyPendingPageBreak();
   if (stopRequested) return;
 
-  // Lingua: the paragraph gap is in the type size the block is drawn at (see layoutCurrentBlock).
-  const int lineHeight = renderer.getLineHeight(fontIdForRole(currentLineRole()), lineCompression);
+  const int fontId = fontIdForRole(currentLineRole());  // Lingua
+  const int lineHeight = renderer.getLineHeight(fontId, lineCompression);
 
   const BlockStyle& blockStyle = currentTextBlock->getBlockStyle();
 

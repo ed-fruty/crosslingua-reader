@@ -2,7 +2,6 @@
 
 #include <algorithm>
 #include <array>
-#include <string_view>
 
 #include "HyphenationCommon.h"
 #include "generated/hyph-de.trie.h"
@@ -35,16 +34,15 @@ LanguageHyphenator portugueseHyphenator(pt_patterns, isLatinLetter, toLowerLatin
 using EntryArray = std::array<LanguageEntry, 11>;
 
 const EntryArray& entries() {
-  // Bulgarian shares "ъ" with Russian, so it is not distinctive.
   static const EntryArray kEntries = {{{"english", "en", &englishHyphenator},
                                        {"french", "fr", &frenchHyphenator},
                                        {"german", "de", &germanHyphenator},
-                                       {"russian", "ru", &russianHyphenator, U"ыЫэЭёЁ"},
+                                       {"russian", "ru", &russianHyphenator},
                                        {"spanish", "es", &spanishHyphenator},
                                        {"italian", "it", &italianHyphenator},
                                        {"polish", "pl", &polishHyphenator},
                                        {"swedish", "sv", &swedishHyphenator},
-                                       {"ukrainian", "uk", &ukrainianHyphenator, U"іІїЇєЄґҐ"},
+                                       {"ukrainian", "uk", &ukrainianHyphenator},
                                        {"finnish", "fi", &finnishHyphenator},
                                        {"portuguese", "pt", &portugueseHyphenator}}};
   return kEntries;
@@ -56,14 +54,6 @@ const LanguageHyphenator* getLanguageHyphenatorForPrimaryTag(const std::string& 
   const auto& allEntries = entries();
   const auto it = std::find_if(allEntries.begin(), allEntries.end(),
                                [&primaryTag](const LanguageEntry& entry) { return primaryTag == entry.primaryTag; });
-  return (it != allEntries.end()) ? it->hyphenator : nullptr;
-}
-
-const LanguageHyphenator* getLanguageHyphenatorForLetter(const uint32_t cp) {
-  const auto& allEntries = entries();
-  const auto it = std::find_if(allEntries.begin(), allEntries.end(), [cp](const LanguageEntry& entry) {
-    return std::u32string_view(entry.distinctiveLetters).find(cp) != std::u32string_view::npos;
-  });
   return (it != allEntries.end()) ? it->hyphenator : nullptr;
 }
 

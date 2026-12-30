@@ -82,7 +82,6 @@ bool SdCardFontManager::loadFamily(const SdCardFontFamilyInfo& family, GfxRender
   if (loadFile(family, *selected, renderer) == 0) {
     return false;
   }
-  loaded_.back().font->useReaderOverflowCapacity();  // Lingua: the reader face keeps a larger glyph cache
 
   loadedFamilyName_ = family.name;
   loadedPointSize_ = selected->pointSize;

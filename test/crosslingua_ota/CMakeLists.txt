@@ -1,0 +1,3 @@
+add_executable(CrossLinguaOtaTest OtaHooksTest.cpp)
+target_link_libraries(CrossLinguaOtaTest PRIVATE crosspoint_test_common GTest::gtest_main)
+gtest_discover_tests(CrossLinguaOtaTest)

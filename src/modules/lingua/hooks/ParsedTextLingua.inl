@@ -1,10 +1,5 @@
-// CrossLingua fork: the ParsedText members that upstream ParsedText.cpp itself calls through its
-// one-line `// Lingua` hooks. Included once, at the end of ParsedText.cpp, so every target that
-// compiles ParsedText.cpp (firmware and the upstream host tests alike) links them without knowing
-// about src/modules/lingua. Everything else of the fork's ParsedText API lives in
-// src/modules/lingua/layout/ParsedTextLingua.cpp.
-//
-// Not a standalone translation unit: no include guard, no includes of its own.
+// Lingua members of ParsedText that ParsedText.cpp calls. Included once, at the end of ParsedText.cpp,
+// so every target that compiles it links them.
 
 namespace {
 // One lazily materialized per-token flag vector: empty until its first set token (all false), then
@@ -59,8 +54,8 @@ void ParsedText::linguaErasePrefix(const size_t consumed) {
 }
 
 void ParsedText::finishLinguaLine(TextBlock& block, const size_t lastBreakAt, const size_t lineBreak,
-                                  const size_t emittedOrdinal, const bool willReorder,
-                                  const std::vector<int16_t>& lineXPos) {
+                                  const bool willReorder, const std::vector<int16_t>& lineXPos) {
+  const size_t emittedOrdinal = linguaLinesEmitted++;
   const size_t lineWordCount = lineBreak - lastBreakAt;
   const auto logicalAt = [&](const size_t visual) {
     return lastBreakAt + (willReorder ? static_cast<size_t>(visualOrderScratch[visual]) : visual);

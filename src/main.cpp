@@ -45,8 +45,7 @@
 #include "activities/settings/SdFirmwareUpdateActivity.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
-#include "modules/lingua/reader/LinguaReaderIntegration.h"
-#include "network/WolfSslAllocDiag.h"
+#include "modules/lingua/hooks/MainHooks.h"  // CrossLingua
 #include "platform/UsbSerialJtagHandoff.h"
 #include "util/ButtonNavigator.h"
 #include "util/PluginEvents.h"
@@ -82,34 +81,6 @@ constexpr unsigned long X4PRO_POWER_CLICK_MAX_HOLD_MS = 300;
 static bool wakePowerReleasePending = false;
 
 // Fonts
-EpdFont edslab14RegularFont(&edslab_14_regular);
-EpdFont edslab14BoldFont(&edslab_14_bold);
-EpdFont edslab14ItalicFont(&edslab_14_italic);
-EpdFont edslab14BoldItalicFont(&edslab_14_bolditalic);
-EpdFontFamily edslab14FontFamily(&edslab14RegularFont, &edslab14BoldFont, &edslab14ItalicFont, &edslab14BoldItalicFont);
-#ifndef OMIT_FONTS
-EpdFont edslab12RegularFont(&edslab_12_regular);
-EpdFont edslab12BoldFont(&edslab_12_bold);
-EpdFont edslab12ItalicFont(&edslab_12_italic);
-EpdFont edslab12BoldItalicFont(&edslab_12_bolditalic);
-EpdFontFamily edslab12FontFamily(&edslab12RegularFont, &edslab12BoldFont, &edslab12ItalicFont, &edslab12BoldItalicFont);
-EpdFont edslab16RegularFont(&edslab_16_regular);
-EpdFont edslab16BoldFont(&edslab_16_bold);
-EpdFont edslab16ItalicFont(&edslab_16_italic);
-EpdFont edslab16BoldItalicFont(&edslab_16_bolditalic);
-EpdFontFamily edslab16FontFamily(&edslab16RegularFont, &edslab16BoldFont, &edslab16ItalicFont, &edslab16BoldItalicFont);
-EpdFont edslab18RegularFont(&edslab_18_regular);
-EpdFont edslab18BoldFont(&edslab_18_bold);
-EpdFont edslab18ItalicFont(&edslab_18_italic);
-EpdFont edslab18BoldItalicFont(&edslab_18_bolditalic);
-EpdFontFamily edslab18FontFamily(&edslab18RegularFont, &edslab18BoldFont, &edslab18ItalicFont, &edslab18BoldItalicFont);
-// 8 pt EdsLab: the small annotation face (translation/interlinear text), kept in
-// the reading family so a slab-serif page never mixes in a grotesque. Not a
-// selectable body size — BUILTIN_READER_POINT_SIZES stays 12/14/16/18.
-EpdFont edslab8RegularFont(&edslab_8_regular);
-EpdFontFamily edslab8FontFamily(&edslab8RegularFont);
-#endif  // OMIT_FONTS
-
 EpdFont notosans14RegularFont(&notosans_14_regular);
 EpdFont notosans14BoldFont(&notosans_14_bold);
 EpdFont notosans14ItalicFont(&notosans_14_italic);
@@ -138,20 +109,6 @@ EpdFontFamily notosans18FontFamily(&notosans18RegularFont, &notosans18BoldFont, 
 
 #endif  // OMIT_FONTS
 
-#if CROSSLINGUA_UI_EDSLAB
-EpdFont smallFont(&edslab_ui_8_regular);
-EpdFontFamily smallFontFamily(&smallFont);
-
-// Keep the upstream UI_10 semantic slot stable; CrossLingua supplies an
-// 11-point EdsLab face underneath it for better legibility.
-EpdFont ui10RegularFont(&edslab_ui_10_regular);
-EpdFont ui10BoldFont(&edslab_ui_10_bold);
-EpdFontFamily ui10FontFamily(&ui10RegularFont, &ui10BoldFont);
-
-EpdFont ui12RegularFont(&edslab_ui_12_regular);
-EpdFont ui12BoldFont(&edslab_ui_12_bold);
-EpdFontFamily ui12FontFamily(&ui12RegularFont, &ui12BoldFont);
-#else
 EpdFont smallFont(&ubuntu_8_regular);
 EpdFontFamily smallFontFamily(&smallFont);
 
@@ -162,7 +119,6 @@ EpdFontFamily ui10FontFamily(&ui10RegularFont, &ui10BoldFont);
 EpdFont ui12RegularFont(&ubuntu_12_regular);
 EpdFont ui12BoldFont(&ubuntu_12_bold);
 EpdFontFamily ui12FontFamily(&ui12RegularFont, &ui12BoldFont);
-#endif
 
 // Definitions for SilentRestart.h. RTC_NOINIT survives ESP.restart() but not power loss.
 RTC_NOINIT_ATTR uint32_t silentRebootMagic;
@@ -586,13 +542,7 @@ void setupDisplayAndFonts(bool seamless = false) {
   }
   fontCacheManager.setFontDecompressor(&fontDecompressor);
   renderer.setFontCacheManager(&fontCacheManager);
-  renderer.insertFont(EDSLAB_14_FONT_ID, edslab14FontFamily);
-#ifndef OMIT_FONTS
-  renderer.insertFont(EDSLAB_12_FONT_ID, edslab12FontFamily);
-  renderer.insertFont(EDSLAB_16_FONT_ID, edslab16FontFamily);
-  renderer.insertFont(EDSLAB_18_FONT_ID, edslab18FontFamily);
-  renderer.insertFont(EDSLAB_8_FONT_ID, edslab8FontFamily);
-#endif  // OMIT_FONTS
+  insertEdsLabFonts(renderer);  // CrossLingua
   renderer.insertFont(NOTOSANS_14_FONT_ID, notosans14FontFamily);
 #ifndef OMIT_FONTS
   renderer.insertFont(NOTOSANS_12_FONT_ID, notosans12FontFamily);
@@ -628,10 +578,7 @@ void setup() {
   // checkPanic() clears the watchdog capture marker after a successful SD
   // dump, so retain the boot classification for the later activity route.
   const bool rebootedFromPanic = HalSystem::isRebootFromPanic();
-
-  // Diagnostic-only wolfSSL allocator hook; install before any activity can
-  // trigger a TLS handshake (OPDS, OTA, KOSync, translation).
-  installWolfSslAllocDiag();
+  installWolfSslAllocDiag();  // CrossLingua: before any TLS handshake
 
   // Read-and-clear so a panic later in setup() doesn't loop into silent reboot.
   // Bound the target range too — RTC_NOINIT memory is uninitialized on cold boot.
@@ -939,8 +886,8 @@ void loop() {
     if (lock.ownsLock()) gaugeCapacityPending = BatteryMonitor::loadDesignCapacity();
   }
 
+  LinguaReaderIntegration::applyTranslationInk();  // Lingua
   renderer.setFadingFix(SETTINGS.fadingFix);
-  LinguaReaderIntegration::configureRenderer(renderer);
 
   // The ROM console does not depend on Arduino USB CDC's connection state.
   if ((Serial || FREEINK_LOG_TRANSPORT == FREEINK_LOG_TRANSPORT_ROM_PRINTF) && millis() - lastMemPrint >= 10000) {

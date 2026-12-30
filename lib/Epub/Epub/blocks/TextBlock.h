@@ -10,7 +10,7 @@
 #include "Block.h"
 #include "BlockStyle.h"
 #include "Epub/FootnoteEntry.h"
-#include "LinguaWordFlags.h"  // Lingua
+#include "modules/lingua/hooks/LinguaWordFlags.h"
 
 // Represents a line of text on a page.
 //
@@ -41,6 +41,7 @@
 // entirely when no word on the line has a split (zero per-word RAM cost when
 // focus reading is disabled).
 class TextBlock final : public Block {
+#include "modules/lingua/hooks/TextBlockMembers.inc"
  public:
   // The unused high bit of the cached style byte carries clipping metadata.
   static constexpr uint8_t DISCRETIONARY_HYPHEN_FLAG = 0x80;
@@ -152,15 +153,4 @@ class TextBlock final : public Block {
   BlockType getType() override { return TEXT_BLOCK; }
   bool serialize(HalFile& file) const;
   static std::unique_ptr<TextBlock> deserialize(HalFile& file);
-
-  // ── Lingua ──
-  // Which words are translated text. Not part of serialize(): PageLine's Lingua fields persist it.
-  bool linguaWordTranslated(const uint16_t i) const { return linguaTranslated.test(i); }
-  LinguaWordFlags& linguaTranslatedWords() { return linguaTranslated; }
-  const LinguaWordFlags& linguaTranslatedWords() const { return linguaTranslated; }
-  // Mark word i as having no position in the original text (a sidecar's inserted translation).
-  void linguaClearSourceRange(const uint16_t i) { const_cast<SourceRange*>(sourceRanges)[i] = SourceRange{}; }
-
- private:
-  LinguaWordFlags linguaTranslated;
 };

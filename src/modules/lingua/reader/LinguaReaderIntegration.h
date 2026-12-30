@@ -1,7 +1,6 @@
 #pragma once
 
 #include <Epub/Page.h>
-#include <Epub/PageFontSet.h>
 #include <Epub/Section.h>
 #include <FontCacheManager.h>
 #include <I18n.h>
@@ -10,6 +9,7 @@
 #include <optional>
 #include <string>
 
+#include "modules/lingua/hooks/PageFontSet.h"
 #include "modules/lingua/modes/LinguaModeRegistry.h"
 #include "modules/lingua/modes/word_lens/WordLensReader.h"
 #include "modules/lingua/reader/LinguaPageLines.h"
@@ -24,13 +24,12 @@ class LinguaReaderIntegration {
   enum class InputAction : uint8_t { None, Consumed, Render, PageBack, PageForward, OpenDefinition };
 
   InputAction handleInput(MappedInputManager& input, bool hasSection);
-  static void configureRenderer(GfxRenderer& renderer);
+  static void applyTranslationInk();
   static PageFontSet resolvePageFontSet(bool annotationVisible = true);
-  PageFontSet pageFontSet() const;
   void renderOverlay(GfxRenderer& renderer, const Page& page, int xOffset, int yOffset, int viewportWidth,
                      int viewportHeight);
-  bool prepareOverlayFonts(GfxRenderer& renderer, const Page& page, const PageFontSet& fonts, int spineIndex,
-                           int pageIndex, int xOffset, int yOffset);
+  bool prepareOverlayFonts(GfxRenderer& renderer, const Page& page, int spineIndex, int pageIndex, int xOffset,
+                           int yOffset);
   void drawTransientUi(GfxRenderer& renderer) const;
   bool prepareSection(Section& section);
   void drawFallbackDialog(GfxRenderer& renderer, const MappedInputManager& input);
@@ -84,6 +83,6 @@ class LinguaReaderIntegration {
   unsigned long noTranslationsToastTime_ = 0;
   // Which message the toast above shows: Page Translation's "no translations for this page", or
   // Word Lens's "no gloss pack for this book" (shown once per book).
-  StrId toastMessage_ = StrId::STR_NO_TRANSLATIONS_FOR_PAGE;
+  StrId toastMessage_ = StrId::STR_LINGUA_NO_TRANSLATIONS_FOR_PAGE;
   bool wordLensNoPackNotified_ = false;
 };

@@ -1,6 +1,5 @@
 #pragma once
-#include <Epub/PageFontSet.h>
-
+#include "modules/lingua/hooks/PageFontSet.h"
 #include "modules/lingua/modes/common/LinguaMode.h"
 
 // Lingua "Word Lens" display mode (LINGUA_WORD_LENS): short glosses of the page's hard words on a

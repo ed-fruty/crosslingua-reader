@@ -22,6 +22,8 @@
 #include <cstring>
 #include <new>
 
+#include "InkState.h"
+
 class LinguaWordFlags {
  public:
   LinguaWordFlags() = default;

@@ -254,7 +254,7 @@ void TooltipOverlay::collectPageGlyphText(const Page& page, std::string& out) {
   preparePage(page);  // idempotent (pagePrepared guard); render() will find it already done
   size_t need = 0;
   for (const auto& s : sentenceTranslations) need += s.size() + 1;
-  const char* const marker = tr(STR_NO_TRANSLATION);
+  const char* const marker = tr(STR_LINGUA_NO_TRANSLATION);
   need += std::strlen(marker) + 1;
   out.reserve(out.size() + need);
   for (const auto& s : sentenceTranslations) {
@@ -630,7 +630,7 @@ void TooltipOverlay::render(GfxRenderer& renderer, const Page& page, int fontId,
     // popup. Never triggers for a correctly-translated book. No sentences at all → nothing to do.
     if (splits.count == 0) return;
     span = splits.spans[0];
-    text = tr(STR_NO_TRANSLATION);
+    text = tr(STR_LINGUA_NO_TRANSLATION);
     dim = true;
   } else {
     const TooltipStep& st = steps[currentStepIndex];
@@ -638,7 +638,7 @@ void TooltipOverlay::render(GfxRenderer& renderer, const Page& page, int fontId,
     span.endWord = splits.spans[st.lastSentence].endWord;
     text = sentenceTranslations[st.firstSentence].c_str();
     if (!text || text[0] == '\0') {  // defensive: a step always carries a non-empty translation
-      text = tr(STR_NO_TRANSLATION);
+      text = tr(STR_LINGUA_NO_TRANSLATION);
       dim = true;
     }
   }
@@ -667,7 +667,7 @@ void TooltipOverlay::render(GfxRenderer& renderer, const Page& page, int fontId,
   int lineCount = wrapTooltipLines(renderer, tooltipFontId, text, maxAvail, lines, MAX_TIP_LINES);
   if (lineCount < 1) {
     // Degenerate (empty / all-whitespace) text — draw a minimal one-line box, never read lines[0]
-    // uninitialized. In practice `text` is a non-blank translation or the STR_NO_TRANSLATION marker.
+    // uninitialized. In practice `text` is a non-blank translation or the STR_LINGUA_NO_TRANSLATION marker.
     lines[0].start = text;
     lines[0].len = 0;
     lineCount = 1;

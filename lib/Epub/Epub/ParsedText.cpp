@@ -18,6 +18,7 @@
 #include "TokenBoundary.h"
 #include "hyphenation/HyphenationCommon.h"
 #include "hyphenation/Hyphenator.h"
+#include "modules/lingua/hooks/HyphenationHooks.h"
 
 constexpr int MAX_COST = std::numeric_limits<int>::max();
 
@@ -428,8 +429,7 @@ bool ParsedText::storeWord(const std::string_view text, WordStore::StoredWord& o
 void ParsedText::addWord(std::string word, const EpdFontFamily::Style fontStyle, const bool underline,
                          const bool attachToPrevious, const uint32_t visibleTextOffset, const uint8_t linkId,
                          const uint8_t sizeSlot, const bool noSpaceBefore) {
-  if (word.empty()) return;
-  if (linguaDropInput) return;  // Lingua
+  if (word.empty() || linguaDropInput) return;  // Lingua
 
   // The device fonts carry no combining-mark positioning, so EPUB text stored in NFD
   // (a base letter followed by separate combining accents -- common for Vietnamese,
@@ -466,6 +466,7 @@ void ParsedText::addWord(std::string word, const EpdFontFamily::Style fontStyle,
     WordStore::StoredWord stored;
     if (!storeWord(token, stored)) return;
     words.push_back(stored);
+    linguaOnTokenPushed();  // Lingua
     // Small caps share the style byte's high bit with the discretionary-hyphen flag, so it
     // rides in the size slot instead.
     wordStyles.push_back(static_cast<EpdFontFamily::Style>(style & ~EpdFontFamily::SMALL_CAPS));
@@ -475,7 +476,6 @@ void ParsedText::addWord(std::string word, const EpdFontFamily::Style fontStyle,
     wordLinkIds.push_back(linkId);
     wordSizeSlots.push_back(
         static_cast<uint8_t>(sizeSlot | ((style & EpdFontFamily::SMALL_CAPS) ? TextBlock::SMALL_CAPS_SLOT_FLAG : 0)));
-    linguaOnTokenPushed();  // Lingua
     pushVisibleOffset(tokenOffset);
     if (padRuby && !rubyTexts.empty()) {
       rubyTexts.push_back("");
@@ -753,8 +753,19 @@ int ParsedText::resolveFirstLineIndent(const bool isFirstLine, const GfxRenderer
   if (paragraphIndentSpaces == 0) return 0;
   return scaleSpace(renderer.getSpaceWidth(fontId, EpdFontFamily::REGULAR), wordSpacingPercent) * paragraphIndentSpaces;
 }
+// Consumes data to minimize memory usage
+void ParsedText::layoutAndExtractLines(const GfxRenderer& renderer, const int fontId, const uint16_t viewportWidth,
+                                       const std::function<void(std::unique_ptr<TextBlock>, uint32_t)>& processLine,
+                                       const bool includeLastLine, const int8_t characterSpacing,
+                                       const uint8_t wordSpacingPercent, const size_t maxLines,
+                                       const bool* stopRequested) {
+  if (words.empty() || maxLines == 0 || (stopRequested && *stopRequested)) {
+    return;
+  }
+  // Stamped here rather than at construction: the parser replaces blockStyle as CSS resolves.
+  blockStyle.characterSpacing = characterSpacing;
+  this->wordSpacingPercent = wordSpacingPercent;
 
-void ParsedText::prepareForLayout(const GfxRenderer& renderer, const int fontId) {
   // Per-paragraph RTL auto-detection: only when CSS/HTML didn't explicitly set direction.
   // Explicit dir="ltr" must be respected and not overridden by content heuristic.
   if (!blockStyle.directionDefined && hasRtlWord) {
@@ -820,29 +831,6 @@ void ParsedText::prepareForLayout(const GfxRenderer& renderer, const int fontId)
                                      words.size() > 1, hyphenationEnabled, styleMask, includeSmallCaps);
     }
   }
-}
-
-// Consumes data to minimize memory usage
-void ParsedText::layoutAndExtractLines(const GfxRenderer& renderer, const int fontId, const uint16_t viewportWidth,
-                                       const std::function<void(std::unique_ptr<TextBlock>, uint32_t)>& processLine,
-                                       const bool includeLastLine, const int8_t characterSpacing,
-                                       const uint8_t wordSpacingPercent, const size_t maxLines,
-                                       const bool* stopRequested, std::vector<TrackedWordPos>* const trackedOutParam) {
-  // Borrow the report vector for this call only (extractLine writes through it) and pre-fill it 1:1
-  // with the tracked list, so an index whose line is dropped or never reached stays NOT_PLACED.
-  trackedOut = trackedOutParam;
-  if (trackedOut) {
-    trackedOut->assign(trackedWords.size(), TrackedWordPos{});
-  }
-  if (words.empty() || maxLines == 0 || (stopRequested && *stopRequested)) {
-    trackedOut = nullptr;
-    return;
-  }
-  // Stamped here rather than at construction: the parser replaces blockStyle as CSS resolves.
-  blockStyle.characterSpacing = characterSpacing;
-  this->wordSpacingPercent = wordSpacingPercent;
-
-  prepareForLayout(renderer, fontId);
 
   const int pageWidth = viewportWidth;
   auto wordWidths = calculateWordWidths(renderer, fontId);
@@ -859,23 +847,13 @@ void ParsedText::layoutAndExtractLines(const GfxRenderer& renderer, const int fo
   const size_t lineCount = lineBreakIndices.size() - (!includeLastLine && allLinesComputed ? 1 : 0);
 
   const bool endIsKnown = includeLastLine && allLinesComputed;
-  // Lingua: `emitted` counts only the lines that actually reached processLine, and is what a tracked
-  // word records as its line, so it stays a correct index into the CALLER's line vector even when
-  // extractLine drops a line to a TextBlock arena OOM.
-  size_t emitted = 0;
   for (size_t i = 0; i < lineCount; ++i) {
-    if (stopRequested && *stopRequested) {
-      trackedOut = nullptr;
-      return;
-    }
+    if (stopRequested && *stopRequested) return;
     linesAfterCurrent = endIsKnown ? static_cast<int>(lineCount - 1 - i) : -1;
-    if (extractLine(i, emitted, pageWidth, wordWidths, wordContinues, wordNoSpaceBefore, lineBreakIndices, processLine,
-                    renderer, fontId)) {
-      ++emitted;
-    }
+    extractLine(i, pageWidth, wordWidths, wordContinues, wordNoSpaceBefore, lineBreakIndices, processLine, renderer,
+                fontId);
   }
   linesAfterCurrent = -1;
-  trackedOut = nullptr;
 
   // Remove consumed words so size() reflects only remaining words
   if (lineCount > 0) {
@@ -1340,14 +1318,13 @@ bool ParsedText::hyphenateWordAtIndex(const size_t wordIndex, const int availabl
   const auto style = getWordStyleAt(wordIndex);
 
   const uint8_t focusBoundary = wordFocusBoundary[wordIndex];
+  const linguaHyphenation::WordScope linguaRules(linguaWordTranslatedAt(wordIndex));  // Lingua
 
   // Collect candidate breakpoints (byte offsets and hyphen requirements). Focus emphasis is a byte
   // annotation, so the hyphenator sees the whole word and every legal break is reachable.
   // Hangul breaks come first so they win a tie against a hyphenated break at the same width.
-  // Lingua: translated words hyphenate with the translated language's rules.
-  const bool isTranslated = linguaWordTranslatedAt(wordIndex);
   auto breakInfos = hangulLineEndBreaks(word);
-  const auto hyphenBreaks = Hyphenator::breakOffsets(word, allowFallbackBreaks, isTranslated);
+  const auto hyphenBreaks = Hyphenator::breakOffsets(word, allowFallbackBreaks);
   breakInfos.insert(breakInfos.end(), hyphenBreaks.begin(), hyphenBreaks.end());
   if (breakInfos.empty()) {
     return false;
@@ -1465,7 +1442,6 @@ bool ParsedText::hyphenateWordAtIndex(const size_t wordIndex, const int availabl
   // wordContinues[wordIndex] is intentionally left unchanged — the prefix keeps its original attachment.
   wordContinues.insert(wordContinues.begin() + wordIndex + 1, false);
   wordNoSpaceBefore.insert(wordNoSpaceBefore.begin() + wordIndex + 1, false);
-
   linguaOnWordSplit(wordIndex);  // Lingua
 
   // Update cached widths to reflect the new prefix/remainder pairing.
@@ -1477,9 +1453,9 @@ bool ParsedText::hyphenateWordAtIndex(const size_t wordIndex, const int availabl
   return true;
 }
 
-bool ParsedText::extractLine(const size_t breakIndex, const size_t emittedOrdinal, const int pageWidth,
-                             const std::vector<uint16_t>& wordWidths, const std::vector<bool>& continuesVec,
-                             const std::vector<bool>& noSpaceBeforeVec, const std::vector<size_t>& lineBreakIndices,
+void ParsedText::extractLine(const size_t breakIndex, const int pageWidth, const std::vector<uint16_t>& wordWidths,
+                             const std::vector<bool>& continuesVec, const std::vector<bool>& noSpaceBeforeVec,
+                             const std::vector<size_t>& lineBreakIndices,
                              const std::function<void(std::unique_ptr<TextBlock>, uint32_t)>& processLine,
                              const GfxRenderer& renderer, const int fontId) {
   const size_t lineBreak = lineBreakIndices[breakIndex];
@@ -1495,13 +1471,8 @@ bool ParsedText::extractLine(const size_t breakIndex, const size_t emittedOrdina
 
   const int firstLineIndent = resolveFirstLineIndent(breakIndex == 0, renderer, fontId);
 
-  // Only materialize the per-line ruby array for blocks that actually carry ruby; it is moved into
-  // the TextBlock and kept for as long as the page is loaded, so allocating lineWordCount empty
-  // std::strings for every line of every non-ruby book is pure overhead on a 380 KB no-PSRAM
-  // device. An empty vector means "no ruby" to every consumer (hasRuby/getRubyShift/serialize).
-  std::vector<std::string> lineRubyTexts;
+  std::vector<std::string> lineRubyTexts(lineWordCount);
   if (!rubyTexts.empty() && lastBreakAt < rubyTexts.size()) {
-    lineRubyTexts.resize(lineWordCount);
     const size_t copyCount = std::min(lineBreak, rubyTexts.size()) - lastBreakAt;
     std::copy(rubyTexts.begin() + lastBreakAt, rubyTexts.begin() + lastBreakAt + copyCount, lineRubyTexts.begin());
   }
@@ -1909,11 +1880,11 @@ bool ParsedText::extractLine(const size_t breakIndex, const size_t emittedOrdina
       // consumed words right after this returns, so without it the section
       // would commit with this line silently missing.
       droppedWords = true;
-      return false;
+      return;
     }
-    finishLinguaLine(*block, lastBreakAt, lineBreak, emittedOrdinal, willReorder, lineXPos);  // Lingua
+    finishLinguaLine(*block, lastBreakAt, lineBreak, willReorder, lineXPos);  // Lingua
     processLine(std::move(block), lineVisibleOffset);
-    return true;
+    return;
   }
 
   // Each word is one TextBlock entry carrying its own boundary; all that remains is the suffix x
@@ -1939,11 +1910,10 @@ bool ParsedText::extractLine(const size_t breakIndex, const size_t emittedOrdina
   if (!block || !block->valid() || !attachWordFonts(*block)) {
     LOG_ERR("PTX", "Dropping line: TextBlock or arena allocation failed");
     droppedWords = true;  // see the non-focus branch above
-    return false;
+    return;
   }
-  finishLinguaLine(*block, lastBreakAt, lineBreak, emittedOrdinal, willReorder, lineXPos);  // Lingua
+  finishLinguaLine(*block, lastBreakAt, lineBreak, willReorder, lineXPos);  // Lingua
   processLine(std::move(block), lineVisibleOffset);
-  return true;
 }
 
-#include "ParsedTextLingua.inl"  // Lingua: hooks called above
+#include "modules/lingua/hooks/ParsedTextLingua.inl"

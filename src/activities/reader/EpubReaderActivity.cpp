@@ -687,7 +687,7 @@ void EpubReaderActivity::loop() {
           if (auto* fcm = renderer.getFontCacheManager()) {
             const auto t0 = millis();
             auto scope = fcm->createPrewarmScope();
-            p->render(renderer, lingua.pageFontSet(), 0, 0);
+            p->render(renderer, SETTINGS.getReaderFontId(), 0, 0);
             scope.endScanAndPrewarm();
             LOG_DBG("ERS", "Idle prewarm: page %d in %lums", nextPage, millis() - t0);
           }
@@ -2082,17 +2082,17 @@ void EpubReaderActivity::renderContents(std::unique_ptr<Page> page, const int or
   const auto t0 = millis();
   const int fontId = SETTINGS.getReaderFontId();
   ImageBlock::clearRenderFailures();
-  const PageFontSet fonts = lingua.pageFontSet();  // Lingua: role fonts + interlinear visibility
 
   struct PxcSlotGuard {
     ~PxcSlotGuard() { ImageBlock::releaseRenderCache(); }
   } pxcSlotGuard;
 
   auto* fcm = renderer.getFontCacheManager();
-  if (!lingua.prepareOverlayFonts(renderer, *page, fonts, currentSpineIndex, section ? section->currentPage : -1,
+  // Lingua: an open overlay prepares its own glyphs with the page's and keeps them between redraws.
+  if (!lingua.prepareOverlayFonts(renderer, *page, currentSpineIndex, section ? section->currentPage : -1,
                                   orientedMarginLeft, orientedMarginTop)) {
     auto scope = fcm->createPrewarmScope();
-    page->render(renderer, fonts, orientedMarginLeft, orientedMarginTop);
+    page->render(renderer, fontId, orientedMarginLeft, orientedMarginTop);
     // Scan the status bar too: a CJK book/chapter title redirected to the SD
     // fallback font joins the page's single batch prewarm instead of triggering
     // its own SD pass after the scope ends.

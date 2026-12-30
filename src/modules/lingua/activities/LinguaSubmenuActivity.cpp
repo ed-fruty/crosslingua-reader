@@ -99,26 +99,26 @@ void LinguaSubmenuActivity::buildMenuItems() {
   menuItems.clear();
   menuItems.reserve(10);
 
-  menuItems.push_back({Action::CYCLE_DISPLAY_MODE, StrId::STR_DISPLAY_MODE});
+  menuItems.push_back({Action::CYCLE_DISPLAY_MODE, StrId::STR_LINGUA_DISPLAY_MODE});
   appendModeChildren();
 
   // Translation Engine follows the mode block; the API-key row is only meaningful for engines
   // that authenticate with a user key — keyless engines (the Google variants ship a built-in
   // key) hide it entirely. The menu is rebuilt on every engine change (see CYCLE_ENGINE) so the
   // row appears/disappears immediately.
-  menuItems.push_back({Action::CYCLE_ENGINE, StrId::STR_TRANSLATION_ENGINE});
+  menuItems.push_back({Action::CYCLE_ENGINE, StrId::STR_LINGUA_TRANSLATION_ENGINE});
   if (ParagraphTranslator::engineNeedsApiKey(SETTINGS.translationEngine)) {
-    menuItems.push_back({Action::ENTER_API_KEY, StrId::STR_TRANSLATE_API_KEY});
+    menuItems.push_back({Action::ENTER_API_KEY, StrId::STR_LINGUA_TRANSLATE_API_KEY});
   }
 
-  menuItems.push_back(
-      {Action::TRANSLATE_CHAPTER, chapterIsTranslated ? StrId::STR_RETRANSLATE_CHAPTER : StrId::STR_TRANSLATE_CHAPTER});
+  menuItems.push_back({Action::TRANSLATE_CHAPTER, chapterIsTranslated ? StrId::STR_LINGUA_RETRANSLATE_CHAPTER
+                                                                      : StrId::STR_LINGUA_TRANSLATE_CHAPTER});
 
-  menuItems.push_back(
-      {Action::TRANSLATE_BOOK, bookHasAnyTranslation ? StrId::STR_RETRANSLATE_BOOK : StrId::STR_TRANSLATE_BOOK});
+  menuItems.push_back({Action::TRANSLATE_BOOK,
+                       bookHasAnyTranslation ? StrId::STR_LINGUA_RETRANSLATE_BOOK : StrId::STR_LINGUA_TRANSLATE_BOOK});
 
   if (bookHasAnyTranslation) {
-    menuItems.push_back({Action::DELETE_TRANSLATIONS, StrId::STR_DELETE_TRANSLATIONS});
+    menuItems.push_back({Action::DELETE_TRANSLATIONS, StrId::STR_LINGUA_DELETE_TRANSLATIONS});
   }
 
   // Target/Source Language rows are intentionally hidden: the target and source languages are
@@ -126,8 +126,8 @@ void LinguaSubmenuActivity::buildMenuItems() {
   // exposing them here too is redundant. The PICK_TARGET_LANG / PICK_SOURCE_LANG actions, their
   // handlers in onActionSelected(), and the *LangLabel() helpers are deliberately kept intact so
   // the rows can be resurrected by simply re-adding the two push_back()s below.
-  //   menuItems.push_back({Action::PICK_TARGET_LANG, StrId::STR_TARGET_LANGUAGE});
-  //   menuItems.push_back({Action::PICK_SOURCE_LANG, StrId::STR_SOURCE_LANGUAGE});
+  //   menuItems.push_back({Action::PICK_TARGET_LANG, StrId::STR_LINGUA_TARGET_LANGUAGE});
+  //   menuItems.push_back({Action::PICK_SOURCE_LANG, StrId::STR_LINGUA_SOURCE_LANGUAGE});
 }
 
 void LinguaSubmenuActivity::appendModeChildren() {
@@ -146,51 +146,52 @@ void LinguaSubmenuActivity::appendModeChildren() {
     case CrossPointSettings::LINGUA_INTERLEAVED:
       // Colour is Interleaved-only: it is the gray level the inline translated words are drawn at,
       // and no other mode draws translated text in the main flow.
-      child(Action::CYCLE_TRANSLATION_COLOUR, StrId::STR_TRANSLATION_COLOUR);
+      child(Action::CYCLE_TRANSLATION_COLOUR, StrId::STR_LINGUA_TRANSLATION_COLOUR);
       // Same label on all three Size rows, three DIFFERENT fields behind them: the row lives under
       // the mode it belongs to, so "Translation Size" already reads as that mode's size and needs no
       // per-mode wording (and so no new i18n keys).
-      child(Action::CYCLE_INTERLEAVED_SIZE, StrId::STR_TRANSLATION_SIZE);
+      child(Action::CYCLE_INTERLEAVED_SIZE, StrId::STR_LINGUA_TRANSLATION_SIZE);
       return;
     case CrossPointSettings::LINGUA_TOOLTIP:
-      child(Action::CYCLE_TOOLTIP_BUTTONS, StrId::STR_TOOLTIP_BUTTONS);
-      child(Action::CYCLE_TOOLTIP_BEHAVIOR, StrId::STR_TOOLTIP_NAV);
-      child(Action::CYCLE_TOOLTIP_SIZE, StrId::STR_TRANSLATION_SIZE);
+      child(Action::CYCLE_TOOLTIP_BUTTONS, StrId::STR_LINGUA_TOOLTIP_BUTTONS);
+      child(Action::CYCLE_TOOLTIP_BEHAVIOR, StrId::STR_LINGUA_TOOLTIP_NAV);
+      child(Action::CYCLE_TOOLTIP_SIZE, StrId::STR_LINGUA_TRANSLATION_SIZE);
       return;
     case CrossPointSettings::LINGUA_PAGE_TRANSLATION:
-      child(Action::CYCLE_PAGE_TRANSLATION_BUTTONS, StrId::STR_PAGE_TRANSLATION_BUTTONS);
-      child(Action::CYCLE_PAGE_TRANSLATION_SIZE, StrId::STR_TRANSLATION_SIZE);
+      child(Action::CYCLE_PAGE_TRANSLATION_BUTTONS, StrId::STR_LINGUA_PAGE_TRANSLATION_BUTTONS);
+      child(Action::CYCLE_PAGE_TRANSLATION_SIZE, StrId::STR_LINGUA_TRANSLATION_SIZE);
       return;
     case CrossPointSettings::LINGUA_SIDE_BY_SIDE:
       // Colours the TRANSLATION COLUMN only, never the source: the two columns must stay
       // distinguishable as source and translation, which a symmetric shade would defeat. Its own
       // field, and its own row under its own mode -- nothing here is shared with Interleaved's
       // Colour above beyond the label.
-      child(Action::CYCLE_SIDE_BY_SIDE_COLOUR, StrId::STR_TRANSLATION_COLOUR);
+      child(Action::CYCLE_SIDE_BY_SIDE_COLOUR, StrId::STR_LINGUA_TRANSLATION_COLOUR);
       return;
     case CrossPointSettings::LINGUA_INTERLINEAR:
       // Colours the ANNOTATION ROWS only; the reveal controls below are drawing/input-only. Size is
       // the one row here that is a LAYOUT input (see getInterlinearAnnotationFontId), so it sits
       // directly under Colour, matching the Colour-then-Size order of the other modes' blocks.
-      child(Action::CYCLE_INTERLINEAR_COLOUR, StrId::STR_TRANSLATION_COLOUR);
-      child(Action::CYCLE_INTERLINEAR_SIZE, StrId::STR_TRANSLATION_SIZE);
-      child(Action::CYCLE_INTERLINEAR_TOGGLE_LONG_PRESS, StrId::STR_TOGGLE_BY_LONGPRESS);
-      child(Action::CYCLE_INTERLINEAR_TOGGLE_BUTTONS, StrId::STR_TOGGLE_BUTTONS);
+      child(Action::CYCLE_INTERLINEAR_COLOUR, StrId::STR_LINGUA_TRANSLATION_COLOUR);
+      child(Action::CYCLE_INTERLINEAR_SIZE, StrId::STR_LINGUA_TRANSLATION_SIZE);
+      child(Action::CYCLE_INTERLINEAR_TOGGLE_LONG_PRESS, StrId::STR_LINGUA_TOGGLE_BY_LONGPRESS);
+      child(Action::CYCLE_INTERLINEAR_TOGGLE_BUTTONS, StrId::STR_LINGUA_TOGGLE_BUTTONS);
       return;
     case CrossPointSettings::LINGUA_WORD_LENS:
       // Pack and level first: they decide which words are glossed at all. The hint language lists
       // only languages with a pack for the book, and the book language row only exists for a book
       // that does not declare one. Colour and size are Interlinear's (the strip is an annotation row).
-      child(Action::MANAGE_WORD_LENS_PACKS, StrId::STR_WORD_LENS_PACK);
-      child(Action::CYCLE_WORD_LENS_LEVEL, StrId::STR_WORD_LENS_LEVEL);
-      child(Action::PICK_WORD_LENS_HINT, StrId::STR_WORD_LENS_HINT_LANGUAGE);
-      if (epub && epub->getLanguage().empty()) child(Action::PICK_SOURCE_LANG, StrId::STR_WORD_LENS_BOOK_LANGUAGE);
-      child(Action::CYCLE_INTERLINEAR_COLOUR, StrId::STR_TRANSLATION_COLOUR);
-      child(Action::CYCLE_INTERLINEAR_SIZE, StrId::STR_TRANSLATION_SIZE);
-      child(Action::CYCLE_WORD_LENS_EMPTY_STRIPS, StrId::STR_WORD_LENS_EMPTY_STRIPS);
-      child(Action::CYCLE_WORD_LENS_PAGE_BUTTONS, StrId::STR_WORD_LENS_PAGE_BUTTONS);
-      child(Action::CYCLE_WORD_LENS_NAVIGATION, StrId::STR_WORD_LENS_AT_LAST_WORD);
-      child(Action::CYCLE_WORD_LENS_TOGGLE_LONG_PRESS, StrId::STR_TOGGLE_BY_LONGPRESS);
+      child(Action::MANAGE_WORD_LENS_PACKS, StrId::STR_LINGUA_WORD_LENS_PACK);
+      child(Action::CYCLE_WORD_LENS_LEVEL, StrId::STR_LINGUA_WORD_LENS_LEVEL);
+      child(Action::PICK_WORD_LENS_HINT, StrId::STR_LINGUA_WORD_LENS_HINT_LANGUAGE);
+      if (epub && epub->getLanguage().empty())
+        child(Action::PICK_SOURCE_LANG, StrId::STR_LINGUA_WORD_LENS_BOOK_LANGUAGE);
+      child(Action::CYCLE_INTERLINEAR_COLOUR, StrId::STR_LINGUA_TRANSLATION_COLOUR);
+      child(Action::CYCLE_INTERLINEAR_SIZE, StrId::STR_LINGUA_TRANSLATION_SIZE);
+      child(Action::CYCLE_WORD_LENS_EMPTY_STRIPS, StrId::STR_LINGUA_WORD_LENS_EMPTY_STRIPS);
+      child(Action::CYCLE_WORD_LENS_PAGE_BUTTONS, StrId::STR_LINGUA_WORD_LENS_PAGE_BUTTONS);
+      child(Action::CYCLE_WORD_LENS_NAVIGATION, StrId::STR_LINGUA_WORD_LENS_AT_LAST_WORD);
+      child(Action::CYCLE_WORD_LENS_TOGGLE_LONG_PRESS, StrId::STR_LINGUA_TOGGLE_BY_LONGPRESS);
       return;
     // No sub-settings. Normal is NOT "no translated text": it maps to LinguaLayout::Both exactly as
     // Interleaved does, so its pages are byte-identical and do carry the translation inline. What
@@ -275,14 +276,14 @@ void LinguaSubmenuActivity::onActionSelected(Action a) {
       for (size_t i = 0; i < LINGUA_SELECTABLE_MODE_COUNT; i++) {
         modeLabels[i] = linguaModeLabel(LINGUA_SELECTABLE_MODES[i]);
       }
-      optionPopup.show(StrId::STR_DISPLAY_MODE, modeLabels, static_cast<int>(LINGUA_SELECTABLE_MODE_COUNT),
+      optionPopup.show(StrId::STR_LINGUA_DISPLAY_MODE, modeLabels, static_cast<int>(LINGUA_SELECTABLE_MODE_COUNT),
                        static_cast<int>(linguaSelectableIndex(SETTINGS.translationDisplayMode)), [this](int idx) {
                          const uint8_t newMode = static_cast<uint8_t>(LINGUA_SELECTABLE_MODES[idx]);
                          // A bilingual mode with no translation would render an empty page. Word Lens
                          // glosses from a pack and needs no translation.
                          if (newMode != CrossPointSettings::LINGUA_NORMAL &&
                              newMode != CrossPointSettings::LINGUA_WORD_LENS && !chapterHasTranslation) {
-                           showToast(tr(STR_NO_TRANSLATION_SWITCH_NORMAL), DEFAULT_TOAST_MS);
+                           showToast(tr(STR_LINGUA_NO_TRANSLATION_SWITCH_NORMAL), DEFAULT_TOAST_MS);
                            return;
                          }
                          if (SETTINGS.translationDisplayMode != newMode) {
@@ -344,7 +345,7 @@ void LinguaSubmenuActivity::onActionSelected(Action a) {
       startActivityForResult(std::make_unique<LanguagePickerActivity>(renderer, mappedInput,
                                                                       /*includeAutoDetect=*/false,
                                                                       /*initialSelection=*/initial,
-                                                                      /*customTitle=*/tr(STR_TARGET_LANGUAGE)),
+                                                                      /*customTitle=*/tr(STR_LINGUA_TARGET_LANGUAGE)),
                              [this](const ActivityResult& res) {
                                if (!res.isCancelled) {
                                  const auto& mr = std::get<MenuResult>(res.data);
@@ -361,7 +362,7 @@ void LinguaSubmenuActivity::onActionSelected(Action a) {
       startActivityForResult(std::make_unique<LanguagePickerActivity>(renderer, mappedInput,
                                                                       /*includeAutoDetect=*/true,
                                                                       /*initialSelection=*/initial,
-                                                                      /*customTitle=*/tr(STR_SOURCE_LANGUAGE)),
+                                                                      /*customTitle=*/tr(STR_LINGUA_SOURCE_LANGUAGE)),
                              [this](const ActivityResult& res) {
                                if (!res.isCancelled) {
                                  const auto& mr = std::get<MenuResult>(res.data);
@@ -375,15 +376,17 @@ void LinguaSubmenuActivity::onActionSelected(Action a) {
 
     case Action::CYCLE_ENGINE: {
       static constexpr StrId engineLabels[] = {
-          StrId::STR_ENGINE_GOOGLE_FREE, StrId::STR_ENGINE_DEEPL,       StrId::STR_ENGINE_DEEPL_PRO,
-          StrId::STR_ENGINE_OPENAI,      StrId::STR_ENGINE_DEEPSEEK,    StrId::STR_ENGINE_GEMINI,
-          StrId::STR_ENGINE_GOOGLE_V2,   StrId::STR_ENGINE_GOOGLE_HTML, StrId::STR_ENGINE_AZURE,
+          StrId::STR_LINGUA_ENGINE_GOOGLE_FREE, StrId::STR_LINGUA_ENGINE_DEEPL,
+          StrId::STR_LINGUA_ENGINE_DEEPL_PRO,   StrId::STR_LINGUA_ENGINE_OPENAI,
+          StrId::STR_LINGUA_ENGINE_DEEPSEEK,    StrId::STR_LINGUA_ENGINE_GEMINI,
+          StrId::STR_LINGUA_ENGINE_GOOGLE_V2,   StrId::STR_LINGUA_ENGINE_GOOGLE_HTML,
+          StrId::STR_LINGUA_ENGINE_AZURE,
       };
       static_assert(sizeof(engineLabels) / sizeof(engineLabels[0]) == CrossPointSettings::TRANSLATION_ENGINE_COUNT);
       const int currentEngine = SETTINGS.translationEngine < CrossPointSettings::TRANSLATION_ENGINE_COUNT
                                     ? SETTINGS.translationEngine
                                     : CrossPointSettings::ENGINE_GOOGLE_V2;
-      optionPopup.show(StrId::STR_TRANSLATION_ENGINE, engineLabels, CrossPointSettings::TRANSLATION_ENGINE_COUNT,
+      optionPopup.show(StrId::STR_LINGUA_TRANSLATION_ENGINE, engineLabels, CrossPointSettings::TRANSLATION_ENGINE_COUNT,
                        currentEngine, [this](int idx) {
                          if (SETTINGS.translationEngine != idx) {
                            SETTINGS.translationEngine = static_cast<uint8_t>(idx);
@@ -471,8 +474,8 @@ void LinguaSubmenuActivity::onActionSelected(Action a) {
 
     // Its own cycle, not cycleTranslationSize(): the value space is INTERLINEAR_ANNOTATION_SIZE and
     // every option is always available, so there is no smaller-face guard to apply. Like the
-    // Interleaved size this is a LAYOUT input — it reaches ReaderRenderSpec::annotationFontId — and
-    // the reader's result handler re-lays the section out on the layoutEquals() comparison.
+    // Interleaved size this is a LAYOUT input — it reaches LinguaRenderSpec::annotationFontId — and
+    // the reader's result handler re-lays the section out on the render spec signature comparison.
     case Action::CYCLE_INTERLINEAR_SIZE:
       SETTINGS.interlinearAnnotationSize = static_cast<uint8_t>((SETTINGS.interlinearAnnotationSize + 1) %
                                                                 CrossPointSettings::INTERLINEAR_ANNOTATION_SIZE_COUNT);
@@ -481,7 +484,7 @@ void LinguaSubmenuActivity::onActionSelected(Action a) {
       return;
 
     case Action::CYCLE_WORD_LENS_LEVEL:
-      // A LAYOUT input: the reader's result handler re-lays the chapter out on the layoutEquals()
+      // A LAYOUT input: the reader's result handler re-lays the chapter out on the render spec signature
       // comparison (the level is part of the Word Lens cache key).
       SETTINGS.wordLensLevel = static_cast<uint8_t>((SETTINGS.wordLensLevel + 1) % lingua::wordlens::LEVEL_COUNT);
       SETTINGS.saveToFile();
@@ -504,13 +507,13 @@ void LinguaSubmenuActivity::onActionSelected(Action a) {
       }
       std::vector<std::string> labels;
       labels.reserve(count + 1);
-      labels.push_back(std::string(tr(STR_WORD_LENS_HINT_AUTO)));
+      labels.push_back(std::string(tr(STR_LINGUA_WORD_LENS_HINT_AUTO)));
       int current = 0;
       for (size_t i = 0; i < count; i++) {
         labels.push_back(lingua::wordlens::WordLensService::languageName(targets[i]));
         if (std::strcmp(targets[i], SETTINGS.wordLensHint) == 0) current = static_cast<int>(i + 1);
       }
-      optionPopup.show(StrId::STR_WORD_LENS_HINT_LANGUAGE, labels, current, [this](const int idx) {
+      optionPopup.show(StrId::STR_LINGUA_WORD_LENS_HINT_LANGUAGE, labels, current, [this](const int idx) {
         const char* code = idx > 0 && idx <= static_cast<int>(hintCodes.size()) ? hintCodes[idx - 1].code : "";
         if (std::strcmp(SETTINGS.wordLensHint, code) != 0) {
           std::snprintf(SETTINGS.wordLensHint, sizeof(SETTINGS.wordLensHint), "%s", code);
@@ -565,7 +568,7 @@ void LinguaSubmenuActivity::onActionSelected(Action a) {
       // on cancel. Password input mode masks the field while typing.
       std::string initial = SETTINGS.translateApiKey;
       startActivityForResult(
-          std::make_unique<KeyboardEntryActivity>(renderer, mappedInput, std::string(tr(STR_TRANSLATE_API_KEY)),
+          std::make_unique<KeyboardEntryActivity>(renderer, mappedInput, std::string(tr(STR_LINGUA_TRANSLATE_API_KEY)),
                                                   std::move(initial), sizeof(SETTINGS.translateApiKey) - 1,
                                                   InputType::Password),
           [this](const ActivityResult& res) {
@@ -609,36 +612,36 @@ void LinguaSubmenuActivity::cycleLinguaShade(uint8_t& storedShade) {
 
 const char* LinguaSubmenuActivity::displayModeLabel() const {
   const uint8_t mode = SETTINGS.translationDisplayMode;
-  if (mode >= CrossPointSettings::LINGUA_MODE_COUNT) return I18N.get(StrId::STR_PT_NORMAL);
+  if (mode >= CrossPointSettings::LINGUA_MODE_COUNT) return I18N.get(StrId::STR_LINGUA_NORMAL);
   return I18N.get(linguaModeLabel(static_cast<CrossPointSettings::LINGUA_MODE>(mode)));
 }
 
 const char* LinguaSubmenuActivity::tooltipButtonsLabel() const { return overlayButtonsLabel(SETTINGS.tooltipButtons); }
 
 const char* LinguaSubmenuActivity::overlayButtonsLabel(const uint8_t storedButtons) const {
-  return I18N.get(storedButtons == CrossPointSettings::OVERLAY_BUTTONS_SIDE ? StrId::STR_SIDE_BUTTONS
-                                                                            : StrId::STR_FRONT_BUTTONS);
+  return I18N.get(storedButtons == CrossPointSettings::OVERLAY_BUTTONS_SIDE ? StrId::STR_LINGUA_SIDE_BUTTONS
+                                                                            : StrId::STR_LINGUA_FRONT_BUTTONS);
 }
 
 const char* LinguaSubmenuActivity::tooltipBehaviorLabel() const {
   return I18N.get(SETTINGS.tooltipBehavior == CrossPointSettings::TOOLTIP_NAV_TURN_PAGE ? StrId::STR_PAGE_TURN
-                                                                                        : StrId::STR_LOOP);
+                                                                                        : StrId::STR_LINGUA_LOOP);
 }
 
 const char* LinguaSubmenuActivity::pageTranslationButtonsLabel() const {
   return I18N.get(SETTINGS.pageTranslationButtons == CrossPointSettings::OVERLAY_BUTTONS_SIDE
-                      ? StrId::STR_SIDE_BUTTONS
-                      : StrId::STR_FRONT_BUTTONS);
+                      ? StrId::STR_LINGUA_SIDE_BUTTONS
+                      : StrId::STR_LINGUA_FRONT_BUTTONS);
 }
 
-// Dedicated value keys, NOT the retired modes' STR_PT_DARK / STR_PT_LIGHT. Those two were written as
+// Dedicated value keys, NOT the retired modes' STR_LINGUA_DARK / STR_LINGUA_LIGHT. Those two were written as
 // MODE NAMES ("Dimmed" / "Dimmed Light"), and a mode name does not survive being moved into a value
 // column: in inflected languages the adjective has to agree with that language's word for "colour"
 // (Slovak "Farba" is feminine, so the masculine "Sivý" it inherited was simply wrong), and several
 // languages had rendered the pair as an adverb phrase that is ungrammatical read as a colour
 // ("Gedimmt hell", "Atténué clair"). The shade IS the renderer's gray level, so each language now
-// names the colour outright — grey / light grey in its own standalone form. STR_PT_DARK /
-// STR_PT_LIGHT stay: linguaModeLabel() still maps the two retired LINGUA_LEGACY_DIMMED* modes to them.
+// names the colour outright — grey / light grey in its own standalone form. STR_LINGUA_DARK /
+// STR_LINGUA_LIGHT stay: linguaModeLabel() still maps the two retired LINGUA_LEGACY_DIMMED* modes to them.
 const char* LinguaSubmenuActivity::withAntiAliasingNotice(const char* name) {
   // A grey level is painted by the LSB/MSB plane passes, which the reader runs only when Text
   // Anti-Aliasing is on (EpubReaderActivity's needsTextGrayscale). With AA off the level is an exact
@@ -649,7 +652,8 @@ const char* LinguaSubmenuActivity::withAntiAliasingNotice(const char* name) {
   // rows cannot drift apart on whether they warn. Black is the only level that needs no planes, and
   // its caller returns before reaching here.
   if (SETTINGS.textAntiAliasing) return name;
-  std::snprintf(shadeLabelText, sizeof(shadeLabelText), "%s — %s", name, I18N.get(StrId::STR_NEEDS_ANTIALIASING));
+  std::snprintf(shadeLabelText, sizeof(shadeLabelText), "%s — %s", name,
+                I18N.get(StrId::STR_LINGUA_NEEDS_ANTIALIASING));
   return shadeLabelText;
 }
 
@@ -657,11 +661,11 @@ const char* LinguaSubmenuActivity::translationColourLabel() {
   // Interleaved offers only grey levels -- Dimmed and Dimmed Light -- so with AA off this row does
   // nothing whichever value is stored, and BOTH carry the notice.
   return withAntiAliasingNotice(I18N.get(SETTINGS.translationShade == CrossPointSettings::SHADE_DIMMED_LIGHT
-                                             ? StrId::STR_SHADE_DIMMED_LIGHT
-                                             : StrId::STR_SHADE_DIMMED));
+                                             ? StrId::STR_LINGUA_SHADE_DIMMED_LIGHT
+                                             : StrId::STR_LINGUA_SHADE_DIMMED));
 }
 
-// Same three standalone colour nouns, one of them new. STR_SHADE_BLACK follows the rule the two
+// Same three standalone colour nouns, one of them new. STR_LINGUA_SHADE_BLACK follows the rule the two
 // existing keys were written to (see the comment above translationColourLabel): a value-column
 // entry names the colour outright, so it reads correctly beside every language's word for
 // "colour" — no adjective agreement to get wrong.
@@ -669,10 +673,10 @@ const char* LinguaSubmenuActivity::linguaShadeLabel(const uint8_t storedShade) {
   const char* name = nullptr;
   switch (static_cast<CrossPointSettings::LINGUA_SHADE>(storedShade)) {
     case CrossPointSettings::LINGUA_GREY:
-      name = I18N.get(StrId::STR_SHADE_DIMMED);
+      name = I18N.get(StrId::STR_LINGUA_SHADE_DIMMED);
       break;
     case CrossPointSettings::LINGUA_GREY_LIGHT:
-      name = I18N.get(StrId::STR_SHADE_DIMMED_LIGHT);
+      name = I18N.get(StrId::STR_LINGUA_SHADE_DIMMED_LIGHT);
       break;
     case CrossPointSettings::LINGUA_BLACK:
     case CrossPointSettings::LINGUA_SHADE_COUNT:
@@ -680,7 +684,7 @@ const char* LinguaSubmenuActivity::linguaShadeLabel(const uint8_t storedShade) {
   }
   // Black is also the out-of-range answer, and it is the one level that does not need the grayscale
   // passes -- so it never carries the notice.
-  if (name == nullptr) return I18N.get(StrId::STR_SHADE_BLACK);
+  if (name == nullptr) return I18N.get(StrId::STR_LINGUA_SHADE_BLACK);
   return withAntiAliasingNotice(name);
 }
 
@@ -692,7 +696,7 @@ const char* LinguaSubmenuActivity::translationSizeLabel(const uint8_t storedSize
   // Takes the value rather than reading a field, so the three per-mode rows cannot diverge in how
   // they present it.
   const bool smaller = storedSize == CrossPointSettings::SIZE_SMALLER && SETTINGS.smallerReaderFontId() != 0;
-  return I18N.get(smaller ? StrId::STR_SIZE_SMALLER : StrId::STR_SIZE_SAME);
+  return I18N.get(smaller ? StrId::STR_LINGUA_SIZE_SMALLER : StrId::STR_LINGUA_SIZE_SAME);
 }
 
 const char* LinguaSubmenuActivity::interlinearSizeLabel() const {
@@ -703,7 +707,7 @@ const char* LinguaSubmenuActivity::interlinearSizeLabel() const {
   // target language and the choice is back, with no SPIFFS write spent erasing it. Sound here because
   // this row only exists while the mode IS Interlinear (see appendModeChildren), which is the
   // resolver's other reason to return 0.
-  if (SETTINGS.getInterlinearAnnotationFontId() == 0) return I18N.get(StrId::STR_SIZE_SAME);
+  if (SETTINGS.getInterlinearAnnotationFontId() == 0) return I18N.get(StrId::STR_LINGUA_SIZE_SAME);
   // "pt" is deliberately not translated, for the reason TextSettingsActivity's size list gives: it is
   // the typographic unit symbol, written the same way in every language CrossPoint ships. String
   // literals, so there is nothing to format and nothing to store — ListItem::value borrows a pointer
@@ -725,25 +729,25 @@ const char* LinguaSubmenuActivity::wordLensPackLabel() const {
     case lingua::wordlens::WordLensService::State::Ready:
       return I18N.get(StrId::STR_INSTALLED);
     case lingua::wordlens::WordLensService::State::NoLanguage:
-      return I18N.get(StrId::STR_WORD_LENS_NO_BOOK_LANGUAGE);
+      return I18N.get(StrId::STR_LINGUA_WORD_LENS_NO_BOOK_LANGUAGE);
     case lingua::wordlens::WordLensService::State::OpenFailed:
-      return I18N.get(StrId::STR_WORD_LENS_UNREADABLE);
+      return I18N.get(StrId::STR_LINGUA_WORD_LENS_UNREADABLE);
     case lingua::wordlens::WordLensService::State::NotInstalled:
     case lingua::wordlens::WordLensService::State::Inactive:
       break;
   }
-  return I18N.get(StrId::STR_WORD_LENS_NOT_INSTALLED);
+  return I18N.get(StrId::STR_LINGUA_WORD_LENS_NOT_INSTALLED);
 }
 
 const char* LinguaSubmenuActivity::engineLabel() const {
   // Positional: index == CrossPointSettings::TRANSLATION_ENGINE value. Append only.
   static const StrId labels[] = {
-      StrId::STR_ENGINE_GOOGLE_FREE, StrId::STR_ENGINE_DEEPL,       StrId::STR_ENGINE_DEEPL_PRO,
-      StrId::STR_ENGINE_OPENAI,      StrId::STR_ENGINE_DEEPSEEK,    StrId::STR_ENGINE_GEMINI,
-      StrId::STR_ENGINE_GOOGLE_V2,   StrId::STR_ENGINE_GOOGLE_HTML, StrId::STR_ENGINE_AZURE,
+      StrId::STR_LINGUA_ENGINE_GOOGLE_FREE, StrId::STR_LINGUA_ENGINE_DEEPL,       StrId::STR_LINGUA_ENGINE_DEEPL_PRO,
+      StrId::STR_LINGUA_ENGINE_OPENAI,      StrId::STR_LINGUA_ENGINE_DEEPSEEK,    StrId::STR_LINGUA_ENGINE_GEMINI,
+      StrId::STR_LINGUA_ENGINE_GOOGLE_V2,   StrId::STR_LINGUA_ENGINE_GOOGLE_HTML, StrId::STR_LINGUA_ENGINE_AZURE,
   };
   const uint8_t eng = SETTINGS.translationEngine;
-  if (eng >= sizeof(labels) / sizeof(labels[0])) return I18N.get(StrId::STR_ENGINE_GOOGLE_V2);
+  if (eng >= sizeof(labels) / sizeof(labels[0])) return I18N.get(StrId::STR_LINGUA_ENGINE_GOOGLE_V2);
   return I18N.get(labels[eng]);
 }
 
@@ -756,9 +760,9 @@ const char* LinguaSubmenuActivity::targetLangLabel() const {
 
 const char* LinguaSubmenuActivity::sourceLangLabel() const {
   // 0xFF == auto-detect for source language (this is the documented sentinel).
-  if (SETTINGS.sourceTranslationLanguage == AUTO_DETECT_SENTINEL) return I18N.get(StrId::STR_AUTO_DETECT);
+  if (SETTINGS.sourceTranslationLanguage == AUTO_DETECT_SENTINEL) return I18N.get(StrId::STR_LINGUA_AUTO_DETECT);
   if (SETTINGS.sourceTranslationLanguage >= LanguagePickerActivity::NUM_LANGUAGES)
-    return I18N.get(StrId::STR_AUTO_DETECT);
+    return I18N.get(StrId::STR_LINGUA_AUTO_DETECT);
   return LanguagePickerActivity::LANGUAGES[SETTINGS.sourceTranslationLanguage].name;
 }
 
@@ -815,7 +819,7 @@ void LinguaSubmenuActivity::syncRowItems() {
       // Engine is the anchor because it is the only row that is always present and always the first
       // one past the block — pinning the heading to a position instead would move it whenever the
       // engine's API-key row appears or the mode's child count changes.
-      rowItems[i].sectionHeading = I18N.get(StrId::STR_TRANSLATION_SECTION);
+      rowItems[i].sectionHeading = I18N.get(StrId::STR_LINGUA_TRANSLATION_SECTION);
     }
   }
   // Keep the cursor inside the (potentially shorter) list after a delete or a mode change.
@@ -839,7 +843,7 @@ const char* LinguaSubmenuActivity::rowValue(const int index) {
     case Action::CYCLE_INTERLINEAR_COLOUR:
       return linguaShadeLabel(SETTINGS.interlinearAnnotationShade);
     case Action::CYCLE_INTERLINEAR_TOGGLE_LONG_PRESS:
-      return I18N.get(SETTINGS.interlinearToggleByLongPress ? StrId::STR_ON : StrId::STR_OFF);
+      return I18N.get(SETTINGS.interlinearToggleByLongPress ? StrId::STR_LINGUA_ON : StrId::STR_LINGUA_OFF);
     case Action::CYCLE_INTERLINEAR_TOGGLE_BUTTONS:
       return overlayButtonsLabel(SETTINGS.interlinearToggleButtons);
     case Action::CYCLE_SIDE_BY_SIDE_COLOUR:
@@ -863,13 +867,14 @@ const char* LinguaSubmenuActivity::rowValue(const int index) {
       return overlayButtonsLabel(SETTINGS.wordLensPageButtons);
     case Action::CYCLE_WORD_LENS_EMPTY_STRIPS:
       return I18N.get(SETTINGS.wordLensEmptyStrips == CrossPointSettings::WORD_LENS_HIDE_EMPTY_STRIPS
-                          ? StrId::STR_WORD_LENS_HIDE
-                          : StrId::STR_WORD_LENS_KEEP);
+                          ? StrId::STR_LINGUA_WORD_LENS_HIDE
+                          : StrId::STR_LINGUA_WORD_LENS_KEEP);
     case Action::CYCLE_WORD_LENS_TOGGLE_LONG_PRESS:
-      return I18N.get(SETTINGS.wordLensToggleByLongPress ? StrId::STR_ON : StrId::STR_OFF);
+      return I18N.get(SETTINGS.wordLensToggleByLongPress ? StrId::STR_LINGUA_ON : StrId::STR_LINGUA_OFF);
     case Action::CYCLE_WORD_LENS_NAVIGATION:
-      return I18N.get(SETTINGS.wordLensNavigation == CrossPointSettings::TOOLTIP_NAV_TURN_PAGE ? StrId::STR_PAGE_TURN
-                                                                                               : StrId::STR_LOOP);
+      return I18N.get(SETTINGS.wordLensNavigation == CrossPointSettings::TOOLTIP_NAV_TURN_PAGE
+                          ? StrId::STR_PAGE_TURN
+                          : StrId::STR_LINGUA_LOOP);
     case Action::PICK_TARGET_LANG:
       return targetLangLabel();
     case Action::PICK_SOURCE_LANG:
@@ -939,7 +944,7 @@ void LinguaSubmenuActivity::render(RenderLock&& lock) {
   UiListActivity::render(std::move(lock));
 
   if (showingToast && toastMessage) {
-    // Toasts here include STR_NO_TRANSLATION_SWITCH_NORMAL, which is long in many languages and
+    // Toasts here include STR_LINGUA_NO_TRANSLATION_SWITCH_NORMAL, which is long in many languages and
     // overflows drawPopup's single-line box; wrap it to the viewable area instead. Flushes itself.
     drawWrappedPopup(renderer, toastMessage);
   }

@@ -33,30 +33,11 @@ class Hyphenator {
   //   4. Fallback every-N-chars splitting (only when includeFallback is true AND no
   //      pattern breaks were found). Used as a last resort to prevent a single oversized
   //      word from overflowing the page width.
-  //
-  // When `translated` is true the translated-language hyphenator (see setTranslatedLanguage)
-  // is used instead of the primary one. This lets a bilingual (e.g. en->uk translated) book
-  // hyphenate each block in its own script: a single book-wide hyphenator built for the
-  // original language rejects every word in the other script, so those words never break.
-  // Falls back to the primary hyphenator when no translated language has been set.
-  //
-  // A word the book's hyphenator cannot read (e.g. a Russian book labelled "en", or one with no
-  // language) uses the language detected from the distinctive letters in LanguageRegistry. Until
-  // such a letter has been passed here since setPreferredLanguage, the word stays unhyphenated.
-  // A declared language without built-in rules is trusted and never guessed.
-  static std::vector<BreakInfo> breakOffsets(const std::string& word, bool includeFallback, bool translated = false);
+  static std::vector<BreakInfo> breakOffsets(const std::string& word, bool includeFallback);
 
   // Provide a publication-level language hint (e.g. "en", "en-US", "ru") used to select hyphenation rules.
   static void setPreferredLanguage(const std::string& lang);
 
-  // Provide the language of translated blocks (words ParsedText flags as translated), used to
-  // select hyphenation rules for those words. Pass an empty string to clear the slot (e.g. at the
-  // start of each section build so it never leaks across books). Independent of setPreferredLanguage.
-  static void setTranslatedLanguage(const std::string& lang);
-
  private:
   static const LanguageHyphenator* cachedHyphenator_;
-  static const LanguageHyphenator* cachedTranslated_;
-  static const LanguageHyphenator* detectedHyphenator_;
-  static bool languageUnknown_;
 };

@@ -1,12 +1,13 @@
 #include "modules/lingua/services/TranslatedContentDetector.h"
 
-#include <Epub/parsers/ParagraphBoundary.h>
 #include <HalStorage.h>
 #include <Logging.h>
 #include <Memory.h>
 #include <expat.h>
 
 #include <cstring>
+
+#include "modules/lingua/services/ParagraphBoundary.h"
 
 namespace lingua::content {
 namespace {

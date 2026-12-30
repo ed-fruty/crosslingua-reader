@@ -142,20 +142,18 @@ void ChapterHtmlSlimParser::makePagesWordLens(const bool includeLastLine, const 
   std::vector<uint16_t> tracked;
   tracked.reserve(wordLensPending.size());
   for (const WordLensPending& p : wordLensPending) tracked.push_back(p.token);
-  block.setTrackedWords(std::move(tracked));
   std::vector<ParsedText::TrackedWordPos> positions;
   std::vector<std::unique_ptr<TextBlock>> lines;
   std::vector<uint32_t> offsets;
   lines.reserve(8);
   offsets.reserve(8);
-  block.layoutAndExtractLines(
+  block.layoutTracked(
       renderer, layoutFontId, effectiveWidth,
       [&lines, &offsets](std::unique_ptr<TextBlock> line, const uint32_t offset) {
         lines.push_back(std::move(line));
         offsets.push_back(offset);
       },
-      includeLastLine, characterSpacing, wordSpacingPercent, SIZE_MAX, &stopRequested, &positions);
-  block.setTrackedWords({});
+      includeLastLine, characterSpacing, wordSpacingPercent, &stopRequested, std::move(tracked), positions);
   if (block.hadDroppedWords()) layoutOom = true;
   if (positions.size() != wordLensPending.size()) positions.clear();
 
@@ -278,7 +276,8 @@ void ChapterHtmlSlimParser::makePagesWordLens(const bool includeLastLine, const 
       auto pageLine = makeUniqueNoThrow<PageLine>(std::move(stripBlock), blockStyle.leftInset(),
                                                   static_cast<int16_t>(currentPageNextY));
       if (pageLine) {
-        stampLinguaLine(*pageLine, LineFontRole::Annotation);
+        const LinguaRoleScope strip(*this, LineFontRole::Annotation);
+        stampLinguaLine(*pageLine);
         currentPage->elements.push_back(std::move(pageLine));
         noteContent(currentPageNextY, currentPageNextY + lineStrip);
       } else {
@@ -286,7 +285,7 @@ void ChapterHtmlSlimParser::makePagesWordLens(const bool includeLastLine, const 
       }
     }
     currentPageNextY += lineStrip;
-    addLineToPage(std::move(line), offsets[lineIndex], LineFontRole::Body);
+    addLineToPage(std::move(line), offsets[lineIndex]);
   }
 
   // Trailing spacing and footnotes exactly as makePages() finishes a block.

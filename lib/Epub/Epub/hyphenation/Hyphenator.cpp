@@ -4,16 +4,15 @@
 
 #include <algorithm>
 #include <cassert>
+#include <string_view>
 #include <vector>
 
 #include "HyphenationCommon.h"
 #include "LanguageHyphenator.h"
 #include "LanguageRegistry.h"
+#include "modules/lingua/hooks/HyphenationHooks.h"
 
 const LanguageHyphenator* Hyphenator::cachedHyphenator_ = nullptr;
-const LanguageHyphenator* Hyphenator::cachedTranslated_ = nullptr;
-const LanguageHyphenator* Hyphenator::detectedHyphenator_ = nullptr;
-bool Hyphenator::languageUnknown_ = true;
 
 namespace {
 
@@ -52,17 +51,6 @@ const LanguageHyphenator* hyphenatorForLanguage(const std::string& langTag) {
   }
 
   return getLanguageHyphenatorForPrimaryTag(primary);
-}
-
-// True when the word has letters and none of them belong to the hyphenator's script.
-bool isForeignWord(const std::vector<CodepointInfo>& cps, const LanguageHyphenator* hyphenator) {
-  bool hasLetters = false;
-  for (const auto& cp : cps) {
-    if (!isAlphabetic(cp.value)) continue;
-    if (hyphenator && hyphenator->isLetter(cp.value)) return false;
-    hasLetters = true;
-  }
-  return hasLetters;
 }
 
 // Maps a codepoint index back to its byte offset inside the source word.
@@ -186,8 +174,7 @@ void sortAndDedupeBreakInfos(std::vector<Hyphenator::BreakInfo>& infos) {
 
 }  // namespace
 
-std::vector<Hyphenator::BreakInfo> Hyphenator::breakOffsets(const std::string& word, const bool includeFallback,
-                                                            const bool translated) {
+std::vector<Hyphenator::BreakInfo> Hyphenator::breakOffsets(const std::string& word, const bool includeFallback) {
   if (word.empty()) {
     return {};
   }
@@ -195,18 +182,7 @@ std::vector<Hyphenator::BreakInfo> Hyphenator::breakOffsets(const std::string& w
   // Convert to codepoints and normalize word boundaries.
   auto cps = collectCodepoints(word);
   trimSurroundingPunctuationAndFootnote(cps);
-  // Translated words (a differing lang= block) use the translated-language hyphenator so a
-  // bilingual book breaks each script correctly; fall back to the primary one when unset.
-  const auto* hyphenator = (translated && cachedTranslated_) ? cachedTranslated_ : cachedHyphenator_;
-  if (!translated && (languageUnknown_ || cachedHyphenator_) && isForeignWord(cps, cachedHyphenator_)) {
-    for (const auto& cp : cps) {
-      if (const auto* match = getLanguageHyphenatorForLetter(cp.value)) {
-        detectedHyphenator_ = match;
-        break;
-      }
-    }
-    if (detectedHyphenator_) hyphenator = detectedHyphenator_;
-  }
+  const auto* hyphenator = linguaHyphenation::select(cps, cachedHyphenator_);  // Lingua
 
   // Detect apostrophe-like separators early; used by both branches below.
   bool hasApostropheLikeSeparator = false;
@@ -300,8 +276,7 @@ std::vector<Hyphenator::BreakInfo> Hyphenator::breakOffsets(const std::string& w
 
 void Hyphenator::setPreferredLanguage(const std::string& lang) {
   cachedHyphenator_ = hyphenatorForLanguage(lang);
-  languageUnknown_ = lang.empty() || lang == "und";
-  detectedHyphenator_ = nullptr;
+  linguaHyphenation::onBookLanguage(lang);  // Lingua
 }
 
-void Hyphenator::setTranslatedLanguage(const std::string& lang) { cachedTranslated_ = hyphenatorForLanguage(lang); }
+#include "modules/lingua/hooks/HyphenationHooks.inl"

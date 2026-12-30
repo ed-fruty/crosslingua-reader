@@ -10,8 +10,6 @@
 #include <set>
 #include <string>
 #include <tuple>
-#include <utility>
-#include <vector>
 
 namespace BidiUtils {
 enum class BidiBaseDir : signed char { AUTO = -1, LTR = 0, RTL = 1 };
@@ -19,33 +17,11 @@ enum class BidiBaseDir : signed char { AUTO = -1, LTR = 0, RTL = 1 };
 
 enum Color : uint8_t { Clear = 0x00, White = 0x01, LightGray = 0x05, DarkGray = 0x0A, Black = 0x10 };
 
-class FontCacheManager;
-
 class GfxRenderer {
  public:
-  // Section reclaims SD font caches through this; the fixture has none.
-  FontCacheManager* getFontCacheManager() const { return nullptr; }
   mutable size_t fontPreparations = 0;
   std::function<void()> onFontPrepare;
   enum class TextMeasureMode { Layout, Rendered };
-  // Lingua per-line ink (Page.cpp scopes it per PageLine); the fixture draws nothing.
-  static constexpr uint8_t INK_INHERIT = 0xFF;
-  class ForcedInkScope {
-   public:
-    ForcedInkScope(GfxRenderer&, uint8_t) {}
-  };
-  // Lingua per-word translated flag (TextBlock::render scopes it per word); drawText records it.
-  mutable bool drawingTranslatedWord = false;
-  struct TranslatedWordScope {
-    const GfxRenderer& renderer;
-    bool previous;
-    TranslatedWordScope(const GfxRenderer& r, const bool translated) : renderer(r), previous(r.drawingTranslatedWord) {
-      r.drawingTranslatedWord = translated;
-    }
-    ~TranslatedWordScope() { renderer.drawingTranslatedWord = previous; }
-  };
-  // Optional draw log: every drawText appends (text, drawn as a translated word).
-  mutable std::vector<std::pair<std::string, bool>>* drawLog = nullptr;
   // The fixture has no framebuffer to lend; image probes run as without a loan.
   class FrameBufferLoan {
    public:
@@ -75,10 +51,8 @@ class GfxRenderer {
     top = 10;
     return true;
   }
-  void drawText(int, int, int, const char* text, bool, EpdFontFamily::Style,
-                BidiUtils::BidiBaseDir = BidiUtils::BidiBaseDir::AUTO, int8_t = 0) const {
-    if (drawLog) drawLog->emplace_back(text, drawingTranslatedWord);
-  }
+  void drawText(int, int, int, const char*, bool, EpdFontFamily::Style,
+                BidiUtils::BidiBaseDir = BidiUtils::BidiBaseDir::AUTO, int8_t = 0) const {}
   int getTextWidth(int font, const char* text, EpdFontFamily::Style style,
                    BidiUtils::BidiBaseDir = BidiUtils::BidiBaseDir::AUTO) const {
     return getTextAdvanceX(font, text, style);

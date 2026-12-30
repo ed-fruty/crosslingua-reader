@@ -97,32 +97,27 @@ class WordLensLayoutTest : public ::testing::Test {
     }
     pages.clear();
     const std::string path = htmlPath();
-    ChapterHtmlSlimParser parser{
-        nullptr,
-        path,
-        renderer,
-        0,
-        1.0f,
-        false,
-        0,
-        width,
-        height,
-        false,
-        false,
-        [this](std::unique_ptr<Page> page, uint16_t, uint16_t, uint32_t) { pages.push_back(std::move(page)); },
-        false,
-        "",
-        "",
-        0,
-        {},
-        nullptr,
-        &cssParser,
-        layoutKind,
-        "en",
-        0,
-        /*annotationFontId=*/1};
+    ChapterHtmlSlimParser parser{nullptr,
+                                 path,
+                                 renderer,
+                                 0,
+                                 1.0f,
+                                 false,
+                                 0,
+                                 width,
+                                 height,
+                                 false,
+                                 false,
+                                 [this](std::unique_ptr<Page> page, uint16_t, uint16_t, uint32_t) { pages.push_back(std::move(page)); },
+                                 false,
+                                 "",
+                                 "",
+                                 0,
+                                 {},
+                                 nullptr,
+                                 &cssParser};
     parser.setParagraphIndentSpaces(0);
-    parser.setWordLensSource(source);
+    parser.setLingua({.layout = layoutKind, .bookPrimaryLang = "en", .annotationFontId = 1, .wordLensSource = source});
     EXPECT_TRUE(parser.parseAndBuildPages());
     std::vector<Line> out;
     int pageIndex = 0;

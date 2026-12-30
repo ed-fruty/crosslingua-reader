@@ -97,7 +97,7 @@ class ChapterTranslationActivity final : public Activity {
   char statusMsg[64] = {};
   // Set by the worker when the run aborted specifically on low memory (heap
   // backpressure exhausted). Read on the main task in render() to show the
-  // specific STR_TRANSLATION_LOW_MEMORY message instead of statusMsg (whose
+  // specific STR_LINGUA_TRANSLATION_LOW_MEMORY message instead of statusMsg (whose
   // 64-byte buffer cannot hold the translated text). Written before taskFailed
   // (volatile) is set, so the main task observes it once taskFailed is seen.
   bool lowMemoryAbort = false;

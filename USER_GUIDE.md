@@ -50,7 +50,6 @@ Welcome to the **CrossPoint** firmware. This guide outlines the hardware control
     - [5.1 Chapter Selection](#51-chapter-selection)
     - [5.2 Bookmarks](#52-bookmarks)
     - [5.3 Clippings and Highlights](#53-clippings-and-highlights)
-    - [5.4 Lingua](#54-lingua)
   - [6. Current Limitations \& Roadmap](#6-current-limitations--roadmap)
   - [7. Troubleshooting Issues \& Escaping Bootloop](#7-troubleshooting-issues--escaping-bootloop)
 
@@ -206,7 +205,7 @@ Books cannot be removed from your device through Calibre. Use the web interface 
 
 ### 3.6 Settings
 
-Settings are grouped into **System**, **Display**, **Reader**, **Controls**, **Library**, and **Connectivity**. System contains language, keyboard layouts, hidden-file visibility, Clock (where available), firmware updates, and About. Library contains Use Book Metadata, Clear Read Books from Recent List, and Move Finished Books to Read Folder. Time to Sleep is under Display; Clear Reading Cache is under Reader. Connectivity contains Wi-Fi, CrossPoint Sync, OPDS, and the Plugins toggle. The options below describe these settings.
+Settings are grouped into **System**, **Display**, **Reader**, **Controls**, **Library**, and **Connectivity**. System contains language, keyboard layouts, hidden-file visibility, Clock (where available), firmware updates, and About. Library contains Use Book Metadata, Clear Read Books from Recent List, and Move Finished Books to Read Folder. Time to Sleep is under Display; Clear Reading Cache is under Reader. Connectivity contains Wi-Fi, Bluetooth Page Turner, CrossPoint Sync, OPDS, and the Plugins toggle. The options below describe these settings.
 
 #### 3.6.1 Display
 
@@ -267,8 +266,7 @@ Settings are grouped into **System**, **Display**, **Reader**, **Controls**, **L
 
 - **Reader Font Family**: Choose the font used for reading:
   
-  - "EdsLab" (default) - CrossLingua's built-in slab-serif reading font
-  - "Noto Sans" - Google's sans-serif font
+  - "Noto Sans" (default) - Google's sans-serif font
   - Installed SD card families
 
 - **Reader Font Size**: Choose a point size. Built-in and direct TTF/OTF/TTC fonts offer 12, 14, 16, and 18 pt. A `.cpfont` family offers the sizes installed for that family.
@@ -302,11 +300,6 @@ Settings are grouped into **System**, **Display**, **Reader**, **Controls**, **L
 - **Images**: Whether to display embedded images (JPG/PNG/GIF) found in EPUB files; options are "ON" (default) or "OFF". GIFs render only the first frame; interlaced GIFs are not supported.
 
 - **Focus Reading**: Bolds the first part of each word to create visual fixation points, similar to Bionic Reading. This can help improve reading speed and focus; options are "ON" or "OFF" (default).
-- **Lingua**: Translate EPUBs on-device using Google, Azure, DeepL, OpenAI,
-  DeepSeek, or Gemini, or read a language-tagged bilingual EPUB prepared in
-  Calibre. Choose from Normal, Interleaved, Side by Side, Original Only,
-  Translation Only, Tooltip, Page Translation, and Interlinear modes. See
-  [Lingua](./docs/lingua.md).
 
 #### 3.6.3 Controls
 
@@ -340,7 +333,7 @@ Settings are grouped into **System**, **Display**, **Reader**, **Controls**, **L
 
 - **Wi-Fi Networks**: Connect to Wi-Fi networks for file transfers and firmware updates.
 
-- **Bluetooth Page Turner**: not included in CrossLingua builds (it does not fit the X3/X4's flash and RAM budget), so this setting is not shown.
+- **Bluetooth Page Turner** (**Settings → Connectivity**): Enable Bluetooth, then open **Scan for Remotes** to connect a page turner. **Paired Remotes** lists saved remotes; selecting a row marked **Forget** removes it. Once connected, open **Map Buttons**, choose a page, chapter, Confirm, Back, reader menu, or clipping action, and press the remote button within 15 seconds. Release the button within 15 seconds: a hold of at least 0.7 seconds is mapped separately from its tap. If the remote never reports a release, learning waits 15 seconds and saves the press as a tap. Hold Confirm on an action, or long-press its row, to clear it. Back cancels learning or returns to the Bluetooth menu. Mapping is optional: without custom mappings, the default remote controls remain available. Each button gesture maps to one action; assigning it again replaces its previous action. Confirm and Back act like the device buttons while reading and in the reader list menu. Next/Previous Page navigate items while a reader menu is open and turn pages when it is closed. Bluetooth can also be toggled from the reader list menu or the toolbar’s **More** menu.
 
 - **CrossPoint Sync**: Settings for syncing book progress with CrossPoint Sync or a compatible KOSync server. **Smart sync** is the default for new configurations and auto-resolves simple push/pull decisions. Existing credential files retain **Ask every time** when migrated; you can switch Sync Behavior at any time if you prefer manual confirmation.
 
@@ -609,9 +602,9 @@ Transparent overlay files are intentionally separate from normal sleep images. R
 ### 3.8 Custom Fonts (SD Card)
 
 Noto Serif and OpenDyslexic are optional SD card fonts. Install `NotoSerif` to use
-the former built-in serif family. In CrossLingua, EdsLab replaced the built-in
-Noto Serif, so an old Noto Serif selection opens in EdsLab. After installing
-`NotoSerif`, select it in **Settings → Reader → Font Family**.
+the former built-in serif family. On upgrade, an existing Noto Serif selection
+uses `NotoSerif` if installed; otherwise, the reader switches to Noto Sans. After
+installing the family later, select it in **Settings → Reader → Font Family**.
 
 CrossPoint loads additional fonts from the SD card. Custom fonts can add Chinese, Japanese, Korean, and other scripts that the built-in reader fonts lack. If your device have external RAM, you can copy `.ttf`, `.otf`, and `.ttc` files directly. Otherwise, use `.cpfont` files made from those fonts. 
 
@@ -743,26 +736,6 @@ Each book can store up to **1,024 clippings on ESP32-S3 devices** or **256 on ES
 The structured clipping store under `.crosspoint/clippings` keeps up to **4 KiB of UTF-8 text per clipping**. Longer selections must be shortened before saving. CrossPoint also appends up to **2,000 UTF-8 bytes** of each saved excerpt to `My Clippings.txt` in the root of the SD card, using Kindle-compatible formatting. If that export fails, the clipping remains saved and the message reports the export failure.
 
 Local book and folder moves carry clipping data with them. Deleting a local book removes its local clipping data; it does not delete already synced server copies or historical entries in `My Clippings.txt`. Deleting an individual clipping likewise leaves the text export untouched, but queues its server deletion for the next enabled manual sync. `My Clippings.txt` is an independent append-only export, not the source used to restore or sync highlights.
-
-### 5.4 Lingua
-
-While reading, open the Reader Menu and select **Lingua** to translate the
-current chapter or whole book, switch between display modes, and configure the
-translation engine.
-
-Available display modes:
-
-- **Normal** — original and translation interleaved
-- **Interleaved** — same as Normal but with translated paragraphs rendered in gray (Dimmed or Dimmed Light shade)
-- **Original Only** — drops translated paragraphs
-- **Translation Only** — drops original paragraphs
-- **Side by Side** — paired layout with no spacing between original and its translation
-- **Tooltip** — original page with one sentence translation at a time
-- **Page Translation** — shows only original text on page; long-press either side button to open an overlay with translations for paragraphs visible on the current page
-- **Interlinear** — compact translated annotations above their source lines
-
-For full instructions including all display modes, engine setup, and storage
-location, see the standalone [Lingua guide](./docs/lingua.md).
 
 ## 6. Current Limitations & Roadmap
 

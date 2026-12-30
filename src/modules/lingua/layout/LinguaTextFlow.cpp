@@ -1,5 +1,4 @@
 #include <Epub/parsers/ChapterHtmlSlimParser.h>
-#include <Epub/parsers/ParagraphBoundary.h>
 #include <FsHelpers.h>
 #include <GfxRenderer.h>
 #include <HalStorage.h>
@@ -21,9 +20,44 @@
 #include "Epub/converters/ImageDimsProbe.h"
 #include "Epub/converters/ImageToFramebufferDecoder.h"
 #include "Epub/htmlEntities.h"
-#include "Epub/hyphenation/Hyphenator.h"
 #include "fontIds.h"
+#include "modules/lingua/hooks/HyphenationHooks.h"
+#include "modules/lingua/services/ParagraphBoundary.h"
 #include "modules/lingua/services/TranslatedContentDetector.h"
+
+void ChapterHtmlSlimParser::setLingua(const LinguaConfig& config) {
+  linguaLayout = config.layout;
+  bookPrimaryLang = config.bookPrimaryLang;
+  translationFontId = config.translationFontId;
+  annotationFontId = config.annotationFontId;
+  interlinearPairFn = config.interlinearPairFn;
+  wordLensSource = config.wordLensSource;
+  linguaTranslatedSidecar = config.translatedSidecar;
+}
+
+void ChapterHtmlSlimParser::claimParagraphIndex(const bool isTranslated) {
+  currentBlockIsTranslated = isTranslated;
+  if (isTranslated) {
+    currentBlockParagraphIdx = static_cast<int16_t>(paragraphCounter - 1);
+  } else if (!currentBlockIndexAssigned) {
+    currentBlockParagraphIdx = paragraphCounter;
+    paragraphCounter++;
+    currentBlockIndexAssigned = true;
+  }
+}
+
+bool ChapterHtmlSlimParser::linguaDropsWord() {
+  // A <br>-opened block carries no language of its own; its first word settles it.
+  classifyBrOpenedBlock();
+  if (!wordIsFiltered()) return false;
+  if (partWordBufferIndex > 0) {
+    linguaFilteredWords++;
+    currentBlockDroppedWord = true;
+  }
+  partWordBufferIndex = 0;
+  nextWordContinues = false;  // the next word must not attach to a dropped one
+  return true;
+}
 
 // Lingua: settle the translation state and paragraph index of a block that was opened by <br>.
 //
@@ -47,7 +81,7 @@ void ChapterHtmlSlimParser::classifyBrOpenedBlock() {
   if (!currentBlockOpenedByBr) return;
   currentBlockOpenedByBr = false;
 
-  claimParagraphIndex(!inlineStyleStack.empty() && inlineStyleStack.back().isTranslatedBlock);
+  claimParagraphIndex(linguaInTranslatedText());
 }
 
 // Lingua: layout-based block filtering, shared by flushPartWordBuffer and the ruby
@@ -57,11 +91,9 @@ void ChapterHtmlSlimParser::classifyBrOpenedBlock() {
 // paragraph of its own); OriginalOnly drops translated text -- which is also what the Page
 // Translation and Tooltip display modes need, since they surface translations through a popup at view time and
 // emitting them inline would double the text and break the tooltip's underline/sentence-index math.
-// The top of the inline style stack carries whether the current text belongs to a translated block
-// (block-opening and inline tags stamp isTranslatedBlock onto their StyleStackEntry, and children
-// inherit it through nesting).
-bool ChapterHtmlSlimParser::wordIsFiltered() const {
-  const bool inTranslatedBlock = !inlineStyleStack.empty() && inlineStyleStack.back().isTranslatedBlock;
+bool ChapterHtmlSlimParser::wordIsFiltered() const { return linguaFilters(linguaInTranslatedText()); }
+
+bool ChapterHtmlSlimParser::linguaFilters(const bool inTranslatedBlock) const {
   switch (linguaLayout) {
     case LinguaLayout::OriginalOnly:
     case LinguaLayout::WordLens:
@@ -111,7 +143,7 @@ bool ChapterHtmlSlimParser::wordIsFiltered() const {
 //                  a paired layout to the base ceiling and treats a flush there as an OOM backstop
 //                  rather than a routine chunking step (see the threshold comment there).
 //
-// Reads the block-level translated flag, not the per-word inline-stack one wordIsFiltered() uses: a
+// Reads the block-level translated flag, not the per-word one wordIsFiltered() uses: a
 // role applies to a whole laid-out line, and currentBlockIsTranslated is exactly the granularity of
 // the block that is being flushed (see the makePagesTableMode comment for why it is still valid
 // here).
@@ -139,9 +171,9 @@ LineFontRole ChapterHtmlSlimParser::currentLineRole() const {
 // comes from the same role: yPos is the top of the line box and TextBlock::render puts the baseline
 // at yPos + rubyShift + ascender(drawing font), so advancing by the line's own advanceY tiles boxes
 // of different type sizes edge to edge.
-void ChapterHtmlSlimParser::stampLinguaLine(PageLine& line, const LineFontRole role) {
+void ChapterHtmlSlimParser::stampLinguaLine(PageLine& line) {
   line.paragraphIdx = currentBlockParagraphIdx;
-  line.fontRole = role;
+  line.fontRole = layoutLineRole;
   // Track which original paragraph indices contribute to this page. Translated blocks share their
   // original's index (via the pairing logic in startElement), so the range still represents original
   // paragraphs.
@@ -153,24 +185,50 @@ void ChapterHtmlSlimParser::stampLinguaLine(PageLine& line, const LineFontRole r
   }
 }
 
-// ── Translated sidecar offsets ────────────────────────────────────────────────────────────────
+namespace {
+bool carriesBlockLanguage(const char* name) {
+  static constexpr const char* IGNORED[] = {"html", "body", "table", "tr", "td", "th"};
+  return std::none_of(std::begin(IGNORED), std::end(IGNORED),
+                      [name](const char* tag) { return strcmp(name, tag) == 0; });
+}
+}  // namespace
 
-// Called by startElement right after its non-visible bookkeeping and before its skip check. An
-// element TranslationHtmlRewriter inserted holds no original text: make it non-visible for offset
+// ── Translated and inserted elements ────────────────────────────────────────────────────────────────
+
+// Called by startElement right after its non-visible bookkeeping and before its skip check.
+//
+// A lang= that differs from the book's own marks translated text. The comparison is the one Section's
+// "does this chapter have a translation" check uses, so the two cannot disagree. A document-level
+// lang (html, body) and table tags do not count.
+//
+// An element TranslationHtmlRewriter inserted holds no original text: make it non-visible for offset
 // counting (endElement unwinds it like any other non-visible element), and pre-cancel the XPath
 // paragraph / list-item increment startElement is about to apply -- unless the element sits in a
 // skipped subtree, where startElement returns before incrementing (the counters are unsigned, so
 // the pre-decrement of a zero count wraps back on the increment).
 void ChapterHtmlSlimParser::linguaOnElementStart(const char* name, const char** atts) {
-  if (linguaInsertedDepth >= 0 && depth <= linguaInsertedDepth) linguaInsertedDepth = -1;  // left it
-  // Only OUR sidecar's blocks: a book's own XHTML is counted exactly as KOReader counts it.
-  if (!linguaTranslatedSidecar || atts == nullptr) return;
+  if (linguaTranslatedDepth >= 0 && depth <= linguaTranslatedDepth) linguaTranslatedDepth = -1;  // left it
+  if (linguaInsertedDepth >= 0 && depth <= linguaInsertedDepth) linguaInsertedDepth = -1;
+  if (atts == nullptr) return;
+  const char* lang = nullptr;
   const char* inserted = nullptr;
   for (int i = 0; atts[i]; i += 2) {
-    if (strcmp(atts[i], lingua::content::INSERTED_TRANSLATION_ATTR) == 0) {
+    if (strcmp(atts[i], "lang") == 0 || strcmp(atts[i], "xml:lang") == 0) lang = atts[i + 1];
+    // Only OUR sidecar's blocks: a book's own XHTML is counted exactly as KOReader counts it.
+    if (linguaTranslatedSidecar && strcmp(atts[i], lingua::content::INSERTED_TRANSLATION_ATTR) == 0) {
       inserted = atts[i + 1];
-      break;
     }
+  }
+  if (lang != nullptr && carriesBlockLanguage(name) &&
+      lingua::content::isTranslatedLangTag(lang, bookPrimaryLang.c_str())) {
+    // The text before the element belongs to the other language.
+    if (partWordBufferIndex > 0 && skipUntilDepth >= depth) {
+      flushPartWordBuffer();
+      nextWordContinues = true;
+    }
+    if (linguaTranslatedDepth < 0) linguaTranslatedDepth = depth;
+    if (linguaHyphenation::translatedLanguage != lang) linguaHyphenation::translatedLanguage = lang;
+    if (linguaFilters(true)) dropCap.firstLetterPending = false;
   }
   if (inserted == nullptr || strcmp(inserted, "true") != 0) return;
   if (linguaInsertedDepth < 0) linguaInsertedDepth = depth;
@@ -180,9 +238,16 @@ void ChapterHtmlSlimParser::linguaOnElementStart(const char* name, const char** 
   if (strcmp(name, "li") == 0) xpathListItemIndex--;
 }
 
+void ChapterHtmlSlimParser::linguaOnElementEnd() {
+  // Closing the translated element (depth still counts it): its last word ends here.
+  if (linguaTranslatedDepth != depth - 1 || partWordBufferIndex == 0 || skipUntilDepth < depth) return;
+  flushPartWordBuffer();
+  nextWordContinues = true;
+}
+
 void ChapterHtmlSlimParser::linguaPrepareBlockMarker(const char* name) {
   if (!currentTextBlock) return;
-  const bool translated = !inlineStyleStack.empty() && inlineStyleStack.back().isTranslatedBlock;
+  const bool translated = linguaElementTranslated();
   // This element is (or sits inside) an inserted block: depth has not been incremented for it yet.
   const bool inserted = linguaInsertedDepth >= 0 && depth >= linguaInsertedDepth;
   // An inserted <li> is not an item of the original list: it repeats its original's number instead
@@ -190,7 +255,7 @@ void ChapterHtmlSlimParser::linguaPrepareBlockMarker(const char* name) {
   if (inserted && strcmp(name, "li") == 0 && !listStack.empty() && listStack.back().ordered) {
     listStack.back().counter -= 1;
   }
-  if (translated && wordIsFiltered()) {
+  if (translated && linguaFilters(true)) {
     currentTextBlock->setLinguaDropInput();
     return;
   }

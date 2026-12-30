@@ -19,7 +19,7 @@
 // produces such a run); it gets ONE annotation, so the identical text is never printed K times.
 struct InterlinearAnnotation {
   // Index into the source word array as the caller passed it, i.e. PRE-layout and in logical order.
-  // renderInterlinear hands these to layout as TRACKED WORDS (ParsedText::setTrackedWords), which
+  // renderInterlinear hands these to layout as TRACKED WORDS (ParsedText::layoutTracked), which
   // CONSTRAIN NOTHING — the source breaks exactly as an untranslated paragraph would. Layout reports
   // back the line and the x each one landed on, and that x is where the sentence's translation
   // starts. They must be pre-layout because the pairing runs before line breaking, not after it.

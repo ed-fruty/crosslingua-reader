@@ -288,7 +288,8 @@ class LinguaLayoutHooksTest : public ::testing::Test {
         nullptr, filepath, renderer, fontId, 1.0f, false, 0, static_cast<uint16_t>(renderer.getScreenWidth()),
         static_cast<uint16_t>(renderer.getScreenHeight()), false, false,
         [this](std::unique_ptr<Page> page, uint16_t, uint16_t, uint32_t) { pages.push_back(std::move(page)); }, true,
-        "", "", 0, std::vector<std::string>{}, nullptr, &cssParser, layout, "en");
+        "", "", 0, std::vector<std::string>{}, nullptr, &cssParser);
+    parser->setLingua({.layout = layout, .bookPrimaryLang = "en"});
     // No file behind it: beginParse fails at the open, after setting up the layout state the
     // callbacks below need (as upstream's ChapterBlockDecorationTest relies on).
     parser->beginParse();

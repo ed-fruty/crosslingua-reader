@@ -1,5 +1,4 @@
 #include <Epub/parsers/ChapterHtmlSlimParser.h>
-#include <Epub/parsers/ParagraphBoundary.h>
 #include <FsHelpers.h>
 #include <GfxRenderer.h>
 #include <HalStorage.h>
@@ -22,6 +21,7 @@
 #include "Epub/htmlEntities.h"
 #include "Epub/hyphenation/Hyphenator.h"
 #include "fontIds.h"
+#include "modules/lingua/services/ParagraphBoundary.h"
 #include "modules/lingua/services/TranslatedContentDetector.h"
 void ChapterHtmlSlimParser::flushBufferedOriginal() {
   if (!bufferedOriginalBlock) return;
@@ -109,7 +109,7 @@ void ChapterHtmlSlimParser::releaseFootnoteLedger(FootnoteLedger& parked) {
   wordsExtractedInBlock = parked.wordBase;
 }
 
-void ChapterHtmlSlimParser::makePagesForFlushedBlock(const bool paragraphEnd) {
+void ChapterHtmlSlimParser::linguaMakePages(const bool paragraphEnd) {
   // currentBlockIsTranslated / currentBlockParagraphIdx are stamped AFTER this flush by the caller,
   // so here they still describe the block being flushed -- exactly what the pairing builders inspect.
   if (linguaLayout == LinguaLayout::SideBySide) {
@@ -121,7 +121,7 @@ void ChapterHtmlSlimParser::makePagesForFlushedBlock(const bool paragraphEnd) {
   }
 }
 
-void ChapterHtmlSlimParser::makePagesForTrailingBlock() {
+void ChapterHtmlSlimParser::linguaMakeTrailingPages() {
   // Flush the trailing outermost block through the pairing builder that owns this layout. A trailing
   // original is buffered (not laid out) there, so drain any block still buffered -- the last original
   // of the chapter -- full-width via flushBufferedOriginal (which appends the italic "not translated"

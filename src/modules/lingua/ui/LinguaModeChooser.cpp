@@ -121,14 +121,14 @@ void LinguaModeChooser::render(GfxRenderer& renderer, MappedInputManager& input)
 
   renderer.clearScreen();
   GUI.drawHeader(renderer, Rect{safe.x, safe.y + metrics.topPadding, safe.width, metrics.headerHeight},
-                 tr(STR_CHOOSE_DISPLAY_MODE));
+                 tr(STR_LINGUA_CHOOSE_DISPLAY_MODE));
   host.renderUi();
   // Wrapped labels can shrink the page; the nav asks for another build when the selection fell
   // outside what was drawn. Bounded, exactly as UiListActivity::render().
   for (int pass = 0; nav.consumeRebuildNeeded() && pass < 8; ++pass) {
     renderer.clearScreen();
     GUI.drawHeader(renderer, Rect{safe.x, safe.y + metrics.topPadding, safe.width, metrics.headerHeight},
-                   tr(STR_CHOOSE_DISPLAY_MODE));
+                   tr(STR_LINGUA_CHOOSE_DISPLAY_MODE));
     host.renderUi();
   }
 

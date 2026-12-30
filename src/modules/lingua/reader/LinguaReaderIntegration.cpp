@@ -12,7 +12,7 @@
 #include "modules/lingua/wordlens/WordLensService.h"
 
 namespace {
-// Interlinear annotation visibility as the reader last drew it (pageFontSet()). The upstream
+// Interlinear annotation visibility as the reader last drew it. The upstream
 // screens stacked over the reader have no LinguaReaderIntegration of their own, so the resolver
 // below reads this mirror; it returns to the default when the reader exits.
 bool readerAnnotationsVisible = true;
@@ -172,14 +172,9 @@ bool LinguaReaderIntegration::annotationRowsVisible() const {
   return true;
 }
 
-PageFontSet LinguaReaderIntegration::pageFontSet() const {
-  readerAnnotationsVisible = annotationRowsVisible();
-  return resolvePageFontSet(readerAnnotationsVisible);
-}
-
-void LinguaReaderIntegration::configureRenderer(GfxRenderer& renderer) {
+void LinguaReaderIntegration::applyTranslationInk() {
   const auto mode = static_cast<CrossPointSettings::LINGUA_MODE>(SETTINGS.translationDisplayMode);
-  renderer.setTranslationGrayLevel(InterleavedMode::translatedWordInk(mode, SETTINGS.translationShade));
+  linguaInk::translationLevel = InterleavedMode::translatedWordInk(mode, SETTINGS.translationShade);
 }
 
 PageFontSet LinguaReaderIntegration::resolvePageFontSet(const bool annotationVisible) {
@@ -205,7 +200,7 @@ void LinguaReaderIntegration::renderOverlay(GfxRenderer& renderer, const Page& p
                                     viewportWidth, viewportHeight);
     if (!modes_.pageTranslation().active()) {
       showNoTranslationsToast_ = true;
-      toastMessage_ = StrId::STR_NO_TRANSLATIONS_FOR_PAGE;
+      toastMessage_ = StrId::STR_LINGUA_NO_TRANSLATIONS_FOR_PAGE;
       noTranslationsToastTime_ = millis();
     }
   }
@@ -226,18 +221,18 @@ void LinguaReaderIntegration::onDisplayModeChanged() {
   clearOverlayPrewarm();
 }
 
-bool LinguaReaderIntegration::prepareOverlayFonts(GfxRenderer& renderer, const Page& page, const PageFontSet& fonts,
-                                                  const int spineIndex, const int pageIndex, const int xOffset,
-                                                  const int yOffset) {
+bool LinguaReaderIntegration::prepareOverlayFonts(GfxRenderer& renderer, const Page& page, const int spineIndex,
+                                                  const int pageIndex, const int xOffset, const int yOffset) {
   if (!modes_.pageTranslation().active() && !modes_.tooltip().active()) {
     clearOverlayPrewarm();
     return false;
   }
 
   auto* cache = renderer.getFontCacheManager();
+  const int bodyFont = SETTINGS.getReaderFontId();
   const int overlayFont = modes_.pageTranslation().active() ? getPageTranslationFontId() : getTooltipFontId();
   const bool stale = !overlayPrewarm_ || overlayPrewarmSpine_ != spineIndex || overlayPrewarmPage_ != pageIndex ||
-                     overlayPrewarmFontId_ != fonts.body || overlayPrewarmOverlayFontId_ != overlayFont ||
+                     overlayPrewarmFontId_ != bodyFont || overlayPrewarmOverlayFontId_ != overlayFont ||
                      overlayPrewarmGeneration_ != cache->cacheGeneration();
   if (!stale) return true;
 
@@ -249,18 +244,18 @@ bool LinguaReaderIntegration::prepareOverlayFonts(GfxRenderer& renderer, const P
   }
 
   overlayPrewarm_.emplace(*cache);
-  page.render(renderer, fonts, xOffset, yOffset);
-  if (overlayFont == fonts.body && !overlayText.empty()) {
-    cache->recordText(overlayText.c_str(), fonts.body, EpdFontFamily::REGULAR);
+  page.render(renderer, bodyFont, xOffset, yOffset);
+  if (overlayFont == bodyFont && !overlayText.empty()) {
+    cache->recordText(overlayText.c_str(), bodyFont, EpdFontFamily::REGULAR);
   }
   overlayPrewarm_->endScanAndPrewarm();
-  if (overlayFont != fonts.body && !overlayText.empty()) {
+  if (overlayFont != bodyFont && !overlayText.empty()) {
     cache->prewarmCache(overlayFont, overlayText.c_str(), 0x01);
   }
 
   overlayPrewarmSpine_ = spineIndex;
   overlayPrewarmPage_ = pageIndex;
-  overlayPrewarmFontId_ = fonts.body;
+  overlayPrewarmFontId_ = bodyFont;
   overlayPrewarmOverlayFontId_ = overlayFont;
   overlayPrewarmGeneration_ = cache->cacheGeneration();
   return true;
@@ -285,7 +280,7 @@ bool LinguaReaderIntegration::prepareSection(Section& section) {
     if (state != lingua::wordlens::WordLensService::State::Ready && !wordLensNoPackNotified_) {
       wordLensNoPackNotified_ = true;
       showNoTranslationsToast_ = true;
-      toastMessage_ = StrId::STR_WORD_LENS_NO_PACK_FOR_BOOK;
+      toastMessage_ = StrId::STR_LINGUA_WORD_LENS_NO_PACK_FOR_BOOK;
       noTranslationsToastTime_ = millis();
     }
     return wordLensChanged;
@@ -310,7 +305,7 @@ void LinguaReaderIntegration::drawFallbackDialog(GfxRenderer& renderer, const Ma
 
   const int maxTextWidth = std::max(1, screen.width - 2 * (metrics.popupMarginX + metrics.popupFrameThickness));
   const int lineHeight = renderer.getLineHeight(UI_12_FONT_ID);
-  const auto lines = renderer.wrappedText(UI_12_FONT_ID, tr(STR_NO_TRANSLATION_SWITCH_NORMAL), maxTextWidth, 4);
+  const auto lines = renderer.wrappedText(UI_12_FONT_ID, tr(STR_LINGUA_NO_TRANSLATION_SWITCH_NORMAL), maxTextWidth, 4);
   int textY = screen.y + (screen.height - static_cast<int>(lines.size()) * lineHeight) / 2;
   for (const auto& line : lines) {
     renderer.drawCenteredText(UI_12_FONT_ID, textY, line.c_str(), true);
@@ -332,6 +327,7 @@ void LinguaReaderIntegration::onPageChanged() {
 
 void LinguaReaderIntegration::onSectionChanged(const std::string& translationSourcePath,
                                                const std::string& pairCachePath, const std::string& bookPrimaryLang) {
+  readerAnnotationsVisible = annotationRowsVisible();  // runs before every page render
   if (translationSourcePath_ == translationSourcePath) return;
   translationSourcePath_ = translationSourcePath;
   pairCachePath_ = pairCachePath;

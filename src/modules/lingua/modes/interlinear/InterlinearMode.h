@@ -1,6 +1,5 @@
 #pragma once
-#include <Epub/PageFontSet.h>
-
+#include "modules/lingua/hooks/PageFontSet.h"
 #include "modules/lingua/modes/common/LinguaMode.h"
 class InterlinearMode final : public LinguaMode {
  public:

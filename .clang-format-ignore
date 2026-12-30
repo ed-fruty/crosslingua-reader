@@ -1,0 +1,2 @@
+# Image byte arrays: reflowing them churns hundreds of lines for no meaning.
+src/images/*

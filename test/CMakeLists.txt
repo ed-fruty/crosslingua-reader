@@ -109,9 +109,4 @@ add_test(NAME clipping_selection_text COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURR
 
 add_test(NAME recursive_dictionary COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_recursive_dictionary.py)
 
-# CrossLingua fork tests (kept in one block so upstream additions above merge cleanly)
-add_subdirectory(text_normalize)
-add_subdirectory(translation_pair_walker)
-add_subdirectory(lingua_section)
-add_subdirectory(word_lens_format)
-add_subdirectory(word_lens_layout)
+include(crosslingua.cmake)

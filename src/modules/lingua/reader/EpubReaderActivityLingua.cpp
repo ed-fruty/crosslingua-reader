@@ -57,9 +57,9 @@ void EpubReaderActivity::tickLinguaPairCache(bool (*contactClosed)()) {
 }
 
 void EpubReaderActivity::openLinguaMenu() {
-  const ReaderRenderSpec before = SETTINGS.readerRenderSpec(buildViewportWidth, buildViewportHeight);
+  const uint32_t before = readerRenderSpecSignature(SETTINGS.readerRenderSpec(buildViewportWidth, buildViewportHeight));
   // The display MODE is tracked separately from the render spec: two modes can share one layout
-  // (Tooltip and Page Translation do), so a mode change is invisible to layoutEquals() below and
+  // (Tooltip and Page Translation do), so a mode change is invisible to the signature below and
   // still has to clear the overlay the previous mode left on screen.
   const uint8_t beforeMode = SETTINGS.translationDisplayMode;
   startActivityForResult(
@@ -80,7 +80,7 @@ void EpubReaderActivity::openLinguaMenu() {
         if (SETTINGS.translationDisplayMode != beforeMode) {
           lingua.onDisplayModeChanged();
         }
-        if (!SETTINGS.readerRenderSpec(buildViewportWidth, buildViewportHeight).layoutEquals(before)) {
+        if (readerRenderSpecSignature(SETTINGS.readerRenderSpec(buildViewportWidth, buildViewportHeight)) != before) {
           RenderLock lock;
           rememberCurrentContentOffset();
           cachedSpineIndex = currentSpineIndex;

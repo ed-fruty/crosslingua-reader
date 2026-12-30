@@ -6,9 +6,9 @@
 #include <Epub/Page.h>
 #include <Epub/ParsedText.h>
 #include <Epub/blocks/TextBlock.h>
-#include <Epub/hyphenation/Hyphenator.h>
 #include <GfxRenderer.h>
 #include <HalStorage.h>
+#include <HyphenatorStub.h>
 #include <gtest/gtest.h>
 
 #include <cstdio>
@@ -25,10 +25,6 @@
 #undef class
 #include "modules/lingua/modes/common/PageTextJoiner.h"
 #include "modules/lingua/utils/SentencePairing.h"
-
-// Defined in ParserLinkStubs.cpp: when set, the Hyphenator stub delegates to it.
-extern std::vector<Hyphenator::BreakInfo> (*gTestBreakOffsets)(const std::string& word, bool includeFallback,
-                                                               bool translated);
 
 namespace {
 
@@ -110,9 +106,8 @@ class TranslatedWordsParserTest : public ::testing::Test {
         0,
         {},
         nullptr,
-        &cssParser,
-        layout,
-        "en"};
+        &cssParser};
+    parser.setLingua({.layout = layout, .bookPrimaryLang = "en"});
     ASSERT_TRUE(parser.beginParse());
     for (int guard = 0; guard < 10000; guard++) {
       const auto status = parser.parseStep();
@@ -134,7 +129,7 @@ class TranslatedWordsParserTest : public ::testing::Test {
   std::vector<std::pair<std::string, bool>> draw(const Page& page) {
     std::vector<std::pair<std::string, bool>> log;
     renderer.drawLog = &log;
-    page.render(renderer, PageFontSet(0), 0, 0);
+    page.render(renderer, 0, 0, 0);
     renderer.drawLog = nullptr;
     return log;
   }
@@ -252,7 +247,7 @@ TEST_F(TranslatedWordsParserTest, SideBySideColumnsKeepTheirFlags) {
 // Break every word of at least 8 bytes after its 4th byte with an inserted hyphen; record whether
 // the hyphenator was asked for translated-language rules.
 std::vector<std::pair<std::string, bool>> gBreakCalls;
-std::vector<Hyphenator::BreakInfo> breakAfterFour(const std::string& word, bool, const bool translated) {
+std::vector<Hyphenator::BreakInfo> breakAfterFour(const std::string& word, const bool translated) {
   gBreakCalls.emplace_back(word, translated);
   if (word.size() < 8) return {};
   return {Hyphenator::BreakInfo{4, true}};
@@ -294,7 +289,7 @@ TEST_F(TranslatedWordsLayoutTest, HyphenSplitKeepsTheFlagAndTheDiscretionaryHyph
   // 72px: "one abcd-" (24 + 4 + 40) fits, "one abcdefgh" (92) does not.
   std::vector<std::unique_ptr<TextBlock>> blocks;
   text.layoutAndExtractLines(renderer, 0, 72,
-                             [&](std::unique_ptr<TextBlock> block) { blocks.push_back(std::move(block)); });
+                             [&](std::unique_ptr<TextBlock> block, uint32_t) { blocks.push_back(std::move(block)); });
   ASSERT_GE(blocks.size(), 2u);
 
   std::vector<std::string> words;
@@ -325,8 +320,9 @@ TEST_F(TranslatedWordsLayoutTest, HyphenSplitKeepsTheFlagAndTheDiscretionaryHyph
     ParsedText original = makeText(/*hyphenation=*/true);
     add(original, "abcdefgh", false);
     std::vector<std::unique_ptr<TextBlock>> originalBlocks;
-    original.layoutAndExtractLines(
-        renderer, 0, 48, [&](std::unique_ptr<TextBlock> block) { originalBlocks.push_back(std::move(block)); });
+    original.layoutAndExtractLines(renderer, 0, 48, [&](std::unique_ptr<TextBlock> block, uint32_t) {
+      originalBlocks.push_back(std::move(block));
+    });
     ASSERT_EQ(originalBlocks.size(), 2u);
     EXPECT_STREQ(originalBlocks[0]->wordText(0), "abcd-");
     EXPECT_TRUE(originalBlocks[0]->wordHasDiscretionaryHyphen(0));
@@ -387,7 +383,7 @@ TEST_F(TranslatedWordsLayoutTest, BidiReorderCarriesTheFlagWithItsWord) {
   add(text, "עולם", false);
   std::vector<std::unique_ptr<TextBlock>> blocks;
   text.layoutAndExtractLines(renderer, 0, 480,
-                             [&](std::unique_ptr<TextBlock> block) { blocks.push_back(std::move(block)); });
+                             [&](std::unique_ptr<TextBlock> block, uint32_t) { blocks.push_back(std::move(block)); });
   ASSERT_EQ(blocks.size(), 1u);
   const DrawnLine line = readLine(*blocks[0]);
   ASSERT_EQ(line.words.size(), 3u);
@@ -427,7 +423,7 @@ TEST_F(TranslatedWordsLayoutTest, JoinerDropsTheDiscretionaryHyphenAcrossLines) 
   text.addWord("one", EpdFontFamily::REGULAR, false, false, /*visibleTextOffset=*/0);
   text.addWord("abcdefgh", EpdFontFamily::REGULAR, false, false, /*visibleTextOffset=*/4);
   Page page;
-  text.layoutAndExtractLines(renderer, 0, 72, [&](std::unique_ptr<TextBlock> block) {
+  text.layoutAndExtractLines(renderer, 0, 72, [&](std::unique_ptr<TextBlock> block, uint32_t) {
     page.elements.push_back(std::make_unique<PageLine>(std::move(block), 0, 0));
   });
   ASSERT_EQ(linesOf(page).size(), 2u);
@@ -480,7 +476,7 @@ TEST_F(TranslatedWordsLayoutTest, SentenceKeyFromLaidOutLinesMatchesTheSource) {
   text.addWord("abcdefgh", EpdFontFamily::REGULAR, false, false, /*visibleTextOffset=*/4);
   std::vector<std::unique_ptr<TextBlock>> blocks;
   text.layoutAndExtractLines(renderer, 0, 72,
-                             [&](std::unique_ptr<TextBlock> block) { blocks.push_back(std::move(block)); });
+                             [&](std::unique_ptr<TextBlock> block, uint32_t) { blocks.push_back(std::move(block)); });
   ASSERT_EQ(blocks.size(), 2u);
   std::vector<const char*> words;
   std::vector<WordGlue> glue;

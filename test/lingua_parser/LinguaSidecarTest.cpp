@@ -133,10 +133,8 @@ Parsed parse(const std::string& path, const LinguaLayout layout, const bool side
                                0,
                                {},
                                nullptr,
-                               &cssParser,
-                               layout,
-                               bookLang};
-  parser.setLinguaTranslatedSidecar(sidecar);
+                               &cssParser};
+  parser.setLingua({.layout = layout, .bookPrimaryLang = bookLang, .translatedSidecar = sidecar});
   EXPECT_TRUE(parser.beginParse());
   for (int guard = 0; guard < 100000; guard++) {
     const auto status = parser.parseStep();

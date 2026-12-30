@@ -95,7 +95,7 @@ WordLensPacksActivity::WordLensPacksActivity(GfxRenderer& renderer, MappedInputM
 
 WordLensPacksActivity::~WordLensPacksActivity() = default;
 
-const char* WordLensPacksActivity::headerTitle() const { return tr(STR_WORD_LENS_PACKS); }
+const char* WordLensPacksActivity::headerTitle() const { return tr(STR_LINGUA_WORD_LENS_PACKS); }
 
 void WordLensPacksActivity::onEnter() {
   UiListActivity::onEnter();
@@ -187,7 +187,7 @@ void WordLensPacksActivity::onWifiSelectionComplete(const bool success) {
   }
   requestUpdateAndWait();
   if (!loadManifest()) {
-    setError(StrId::STR_WORD_LENS_PACK_FAILED);
+    setError(StrId::STR_LINGUA_WORD_LENS_PACK_FAILED);
     requestUpdate();
     return;
   }
@@ -287,7 +287,7 @@ void WordLensPacksActivity::rebuildRows() {
     rowLabels_[2 * i] = std::string(languageName(p.source)) + " \xE2\x86\x92 " + languageName(p.target);
     rowLabels_[2 * i + 1] = p.installed ? std::string(tr(STR_INSTALLED)) : formatSize(p.bytes);
     if (!p.installed && p.fromReadest)
-      rowLabels_[2 * i + 1] += std::string(" \xC2\xB7 ") + tr(STR_WORD_LENS_FROM_READEST);
+      rowLabels_[2 * i + 1] += std::string(" \xC2\xB7 ") + tr(STR_LINGUA_WORD_LENS_FROM_READEST);
     fui::ListItem item;
     item.label = rowLabels_[2 * i].c_str();
     item.subtitle = rowLabels_[2 * i + 1].c_str();
@@ -303,7 +303,7 @@ void WordLensPacksActivity::buildScreen(UiScreen& screen) {
                                                 static_cast<int16_t>(metrics.buttonHintsHeight), 0});
   screen.spacer(static_cast<int16_t>(metrics.verticalSpacing));
   if (packs_.empty()) {
-    screen.centeredText(tr(STR_WORD_LENS_NO_PACKS), screen.theme().bodyText);
+    screen.centeredText(tr(STR_LINGUA_WORD_LENS_NO_PACKS), screen.theme().bodyText);
     return;
   }
   if (rowsDirty_) {
@@ -559,7 +559,7 @@ void WordLensPacksActivity::finishDownload(const bool ok) {
   packPath(pack.source, pack.target, path, sizeof(path));
   if (!ok || !Storage.replaceFile(stagedPath_.c_str(), path)) {
     Storage.remove(stagedPath_.c_str());
-    setError(StrId::STR_WORD_LENS_PACK_FAILED);
+    setError(StrId::STR_LINGUA_WORD_LENS_PACK_FAILED);
     return;
   }
   refreshInstalled();
@@ -614,14 +614,15 @@ void WordLensPacksActivity::render(RenderLock&& lock) {
   const int pageWidth = renderer.getScreenWidth();
   const int pageHeight = renderer.getScreenHeight();
   renderer.clearScreen();
-  GUI.drawHeader(renderer, Rect{0, metrics.topPadding, pageWidth, metrics.headerHeight}, tr(STR_WORD_LENS_PACKS));
+  GUI.drawHeader(renderer, Rect{0, metrics.topPadding, pageWidth, metrics.headerHeight},
+                 tr(STR_LINGUA_WORD_LENS_PACKS));
   const int lineHeight = renderer.getLineHeight(UI_10_FONT_ID);
   const int centerY = (pageHeight - lineHeight) / 2;
   if (state_ == State::Loading || state_ == State::WifiSelection) {
-    renderer.drawCenteredText(UI_10_FONT_ID, centerY, tr(STR_WORD_LENS_LOADING_PACKS));
+    renderer.drawCenteredText(UI_10_FONT_ID, centerY, tr(STR_LINGUA_WORD_LENS_LOADING_PACKS));
   } else if (state_ == State::Downloading || state_ == State::Converting) {
     std::string status =
-        I18N.get(state_ == State::Converting ? StrId::STR_WORD_LENS_CONVERTING : StrId::STR_DOWNLOADING);
+        I18N.get(state_ == State::Converting ? StrId::STR_LINGUA_WORD_LENS_CONVERTING : StrId::STR_DOWNLOADING);
     if (activePack_ >= 0 && activePack_ < static_cast<int>(packs_.size())) {
       status += std::string(" ") + languageName(packs_[activePack_].target);
     }
@@ -635,7 +636,8 @@ void WordLensPacksActivity::render(RenderLock&& lock) {
     const auto labels = mappedInput.mapLabels(tr(STR_CANCEL), "", "", "");
     GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
   } else if (state_ == State::Complete) {
-    renderer.drawCenteredText(UI_10_FONT_ID, centerY, tr(STR_WORD_LENS_PACK_INSTALLED), true, EpdFontFamily::BOLD);
+    renderer.drawCenteredText(UI_10_FONT_ID, centerY, tr(STR_LINGUA_WORD_LENS_PACK_INSTALLED), true,
+                              EpdFontFamily::BOLD);
     const auto labels = mappedInput.mapLabels(tr(STR_BACK), "", "", "");
     GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
   } else {

@@ -322,11 +322,11 @@ void TextBlock::render(const GfxRenderer& renderer, const int sectionFontId, con
   for (uint16_t i = 0; i < numWords; i++) {
     const char* word = wordText(i);
     const int wordX = xposArr[i] + x;
+    const linguaInk::WordScope linguaInk(linguaWordTranslated(i));  // Lingua
     const EpdFontFamily::Style currentStyle = wordStyle(i);
     const auto baseDir =
         static_cast<BidiUtils::BidiBaseDir>(BidiUtils::detectParagraphLevel(word, blockStyle.isRtl ? 1 : 0));
     const uint8_t boundary = focusBoundary(i);
-    const GfxRenderer::TranslatedWordScope linguaWordInk(renderer, linguaWordTranslated(i));  // Lingua
     const int wordFont = wordFontData ? renderFontId(renderer, wordFontId(i, sectionFontId), sectionFontId) : fontId;
     const int wordAscender = wordFont == fontId && !wordFontData ? ascender : renderer.getFontAscenderSize(wordFont);
 

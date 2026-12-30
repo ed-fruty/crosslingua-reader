@@ -524,14 +524,14 @@ TEST(WordLensCacheKey, KeyedOnlyUnderTheWordLensLayout) {
 
 TEST(WordLensCacheKey, RenderSpecsWithAnotherKeyDoNotShareASection) {
   ReaderRenderSpec a;
-  a.linguaLayout = LinguaLayout::WordLens;
-  a.wordLensKey = wordLensCacheKey(1, 2);
+  a.lingua.layout = LinguaLayout::WordLens;
+  a.lingua.wordLensKey = wordLensCacheKey(1, 2);
   ReaderRenderSpec b = a;
-  EXPECT_TRUE(a.layoutEquals(b));
-  b.wordLensKey = wordLensCacheKey(1, 3);
-  EXPECT_FALSE(a.layoutEquals(b));
+  EXPECT_EQ(readerRenderSpecSignature(a), readerRenderSpecSignature(b));
+  b.lingua.wordLensKey = wordLensCacheKey(1, 3);
+  EXPECT_NE(readerRenderSpecSignature(a), readerRenderSpecSignature(b));
   // The gloss source is not a key: the key already says which pack and level it answers for.
   b = a;
-  b.wordLensSource = reinterpret_cast<WordLensGlossSource*>(0x1);
-  EXPECT_TRUE(a.layoutEquals(b));
+  b.lingua.wordLensSource = reinterpret_cast<WordLensGlossSource*>(0x1);
+  EXPECT_EQ(readerRenderSpecSignature(a), readerRenderSpecSignature(b));
 }

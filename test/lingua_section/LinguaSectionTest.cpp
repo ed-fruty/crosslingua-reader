@@ -45,7 +45,7 @@ class SidecarTieTest : public ::testing::Test {
     s.viewportWidth = static_cast<uint16_t>(renderer.getScreenWidth());
     s.viewportHeight = static_cast<uint16_t>(renderer.getScreenHeight());
     s.embeddedStyle = false;
-    s.linguaLayout = LinguaLayout::TranslationOnly;
+    s.lingua.layout = LinguaLayout::TranslationOnly;
     return s;
   }
 };

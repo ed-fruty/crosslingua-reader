@@ -122,9 +122,6 @@ class SdCardFont {
   // Number of styles present in this font file.
   uint8_t styleCount() const { return styleCount_; }
 
-  // Lingua: size the on-demand overflow cache for the reader-size face (READER_OVERFLOW_CAPACITY).
-  void useReaderOverflowCapacity();
-
   // Returns true if the glyph pointer points into the overflow buffer.
   bool isOverflowGlyph(const EpdGlyph* glyph) const;
 
@@ -293,29 +290,17 @@ class SdCardFont {
   };
   OverflowContext overflowCtx_[MAX_STYLES] = {};
 
-  // Shared on-demand overflow cache: glyphs a page's prewarm did not cover, loaded one at a time via
-  // glyphMissHandler, evicted least-recently-used. The slots are one heap block allocated on the
-  // first miss (most fonts never miss, so they pay nothing) and freed with the font's caches.
-  // sizeof(OverflowEntry) is 32 B on RV32, plus the bitmap of each filled slot.
+  // Shared on-demand overflow buffer (ring buffer of glyphs loaded via glyphMissHandler)
   static constexpr uint32_t OVERFLOW_CAPACITY = 8;
-  // Lingua: the reader-size face (SdCardFontManager::loadFamily) holds a whole alphabet-plus-
-  // punctuation working set (~40-60 codepoints), so a translation overlay's fallback burst never
-  // evicts a glyph it is about to redraw: 64 slots = 2 KB, against 256 B for the sized variants and
-  // UI fallback faces, which several of can be resident at once.
-  static constexpr uint32_t READER_OVERFLOW_CAPACITY = 64;
   struct OverflowEntry {
     EpdGlyph glyph;
     uint8_t* bitmap = nullptr;
     uint32_t codepoint = 0;
     uint8_t styleIdx = 0;
-    uint32_t lastUsed = 0;  // LRU stamp (value of lruClock_ at last hit/load); 0 = never used
   };
-  OverflowEntry* overflow_ = nullptr;  // overflowCapacity_ slots once allocated (psramNewArray)
-  uint32_t overflowCapacity_ = OVERFLOW_CAPACITY;
+  OverflowEntry overflow_[OVERFLOW_CAPACITY] = {};
   uint32_t overflowCount_ = 0;
-  uint32_t lruClock_ = 0;           // monotonic tick, stamped into OverflowEntry::lastUsed on access
-  uint32_t overflowLoadCount_ = 0;  // on-demand SD loads since the last clearOverflow(); logged as one
-                                    // summary line per render cycle instead of a per-glyph flood
+  uint32_t overflowNext_ = 0;
 
   // Compact advance-only table for layout measurement (per-style).
   // Built by buildAdvanceTable(), queried by getAdvance().
@@ -374,7 +359,6 @@ class SdCardFont {
   // Global helpers
   void freeAll();
   void clearOverflow();
-  void releaseOverflowStorage();  // clearOverflow() and free the slot block
   static void computeStyleFileOffsets(PerStyle& s, uint32_t baseOffset);
 
   // Static callback for EpdFontData::glyphMissHandler (per-style via OverflowContext)

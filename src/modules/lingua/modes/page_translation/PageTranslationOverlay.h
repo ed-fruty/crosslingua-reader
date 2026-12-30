@@ -28,7 +28,7 @@ class PageTranslationOverlay {
 
   // Prepare this page's paragraph translations (idempotent with render()'s own preparePage) and append
   // every string the overlay will draw for this page — each visible paragraph's text plus the
-  // STR_NO_TRANSLATION marker when any paragraph is a source fallback — into `out`. Lets the caller
+  // STR_LINGUA_NO_TRANSLATION marker when any paragraph is a source fallback — into `out`. Lets the caller
   // prewarm the overlay font's glyph cache ONCE per page (see EpubReaderActivity::renderOverlayFrame)
   // instead of taking a per-glyph SD read while scrolling. Text only: no rendering, no SD I/O.
   void collectPageGlyphText(const Page& page, std::string& out);
@@ -39,7 +39,7 @@ class PageTranslationOverlay {
   // One paragraph to display in the overlay, in reading order. `text` is either a
   // real translation or — when no translation exists for this paragraph — the
   // page's own SOURCE text (Option C fallback), in which case render() appends a
-  // short dim STR_NO_TRANSLATION marker so the gap is visible but unobtrusive.
+  // short dim STR_LINGUA_NO_TRANSLATION marker so the gap is visible but unobtrusive.
   // No per-paragraph indent VALUE is stored: the overlay's first-line indent is the same for every
   // paragraph that begins here, because it is a pure function of the Paragraph Indent and Word Spacing
   // settings (ParsedText::defaultFirstLineIndent) and the overlay's own font. render() computes it once and

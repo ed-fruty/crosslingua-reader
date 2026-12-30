@@ -10,10 +10,10 @@ namespace {
 
 template <typename Predicate>
 void renderFilteredPageElements(const std::vector<std::unique_ptr<PageElement>>& elements, GfxRenderer& renderer,
-                                const PageFontSet& fonts, const int xOffset, const int yOffset, Predicate&& predicate) {
+                                const int fontId, const int xOffset, const int yOffset, Predicate&& predicate) {
   for (const auto& element : elements) {
     if (predicate(*element)) {
-      element->render(renderer, fonts, xOffset, yOffset);
+      element->render(renderer, fontId, xOffset, yOffset);
     }
   }
 }
@@ -65,21 +65,8 @@ void drawBorderEdge(const GfxRenderer& renderer, const int x, const int y, const
 
 }  // namespace
 
-// The two sentinels are declared in different libraries (lib/Epub must not depend on the concrete
-// renderer type in a header), so pin them together where both are visible.
-static_assert(PageFontSet::INK_INHERIT == GfxRenderer::INK_INHERIT,
-              "PageFontSet ink sentinel must match the renderer's");
-
-void PageLine::render(GfxRenderer& renderer, const PageFontSet& fonts, const int xOffset, const int yOffset) {
-  if (fontRole == LineFontRole::Annotation && !fonts.annotationVisible) return;
-  // A line is homogeneous, so the role resolves to ONE id here and TextBlock keeps its plain
-  // int fontId — the mixed-font page is a property of the page, not of any single line.
-  //
-  // Same for the ink: colour is applied at the LINE boundary from the role, overriding the per-word
-  // translated flag. Scope-guarded because a page is drawn three times (BW + LSB + MSB planes) and each
-  // pass must set and clear it again; a latch would leak one line's colour into the next.
-  const GfxRenderer::ForcedInkScope ink(renderer, fonts.inkForRole(fontRole));
-  block->render(renderer, fonts.forRole(fontRole), xPos + xOffset, yPos + yOffset);
+void PageLine::render(GfxRenderer& renderer, const int fontId, const int xOffset, const int yOffset) {
+  renderLingua(renderer, fontId, xOffset, yOffset);  // Lingua: block->render() in the line's role font and ink
 }
 
 bool PageLine::serialize(HalFile& file) {
@@ -87,7 +74,7 @@ bool PageLine::serialize(HalFile& file) {
   serialization::writePod(file, yPos);
 
   // serialize TextBlock pointed to by PageLine
-  return block->serialize(file) && serializeLinguaFields(file);  // Lingua: + paragraphIdx, fontRole, translated
+  return block->serialize(file) && serializeLinguaFields(file);  // Lingua
 }
 
 std::unique_ptr<PageLine> PageLine::deserialize(HalFile& file) {
@@ -111,30 +98,8 @@ std::unique_ptr<PageLine> PageLine::deserialize(HalFile& file) {
   return line;
 }
 
-bool PageLine::serializeLinguaFields(HalFile& file) const {
-  serialization::writePod(file, paragraphIdx);
-  // Per-line font role, one byte after paragraphIdx.
-  serialization::writePod(file, static_cast<uint8_t>(fontRole));
-  // Which words are translated text (see LinguaWordFlags.h for the encoding).
-  return block->linguaTranslatedWords().serialize(file, block->wordCount());
-}
-
-bool PageLine::deserializeLinguaFields(HalFile& file) {
-  // Paragraph index written after the TextBlock (see serialize()).
-  serialization::readPod(file, paragraphIdx);
-  // Font role byte. Always present -- the version check rejects every file written before the role
-  // existed, so PageLine::deserialize only ever runs on pages that have it. An unknown value would
-  // mean a corrupt file; clamp to Body rather than index a font set out of range.
-  uint8_t roleByte = 0;
-  serialization::readPod(file, roleByte);
-  fontRole = (roleByte <= static_cast<uint8_t>(LineFontRole::Annotation)) ? static_cast<LineFontRole>(roleByte)
-                                                                          : LineFontRole::Body;
-  return block->linguaTranslatedWords().deserialize(file, block->wordCount());
-}
-
-void PageImage::render(GfxRenderer& renderer, const PageFontSet& fonts, const int xOffset, const int yOffset) {
-  // Images don't use fonts or text rendering
-  (void)fonts;
+void PageImage::render(GfxRenderer& renderer, const int fontId, const int xOffset, const int yOffset) {
+  // Images don't use fontId or text rendering
   imageBlock->render(renderer, xPos + xOffset, yPos + yOffset);
 }
 
@@ -169,8 +134,8 @@ std::unique_ptr<PageImage> PageImage::deserialize(HalFile& file) {
   return image;
 }
 
-void PageHorizontalRule::render(GfxRenderer& renderer, const PageFontSet& fonts, const int xOffset, const int yOffset) {
-  (void)fonts;
+void PageHorizontalRule::render(GfxRenderer& renderer, const int fontId, const int xOffset, const int yOffset) {
+  (void)fontId;
   if (width == 0 || thickness == 0) {
     return;
   }
@@ -216,9 +181,9 @@ PageDropCap::PageDropCap(const int32_t fontId, const uint16_t scale256, const Ep
   strncpy(text, utf8, MAX_TEXT_BYTES);
 }
 
-void PageDropCap::render(GfxRenderer& renderer, const PageFontSet& fonts, const int xOffset, const int yOffset) {
+void PageDropCap::render(GfxRenderer& renderer, const int sectionFontId, const int xOffset, const int yOffset) {
   // A sized variant that can no longer be loaded draws from the section font instead.
-  const int drawFontId = renderer.ensureFontLoaded(fontId) ? fontId : fonts.body;
+  const int drawFontId = renderer.ensureFontLoaded(fontId) ? fontId : sectionFontId;
   int x = xPos + xOffset;
   const auto* cursor = reinterpret_cast<const unsigned char*>(text);
   while (const uint32_t cp = utf8NextCodepoint(&cursor)) {
@@ -265,7 +230,7 @@ void PageBorderBox::renderBackground(GfxRenderer& renderer, const int xOffset, c
   if (shaded) renderer.fillRectDither(xPos + xOffset, yPos + yOffset, width, height, Color::LightGray);
 }
 
-void PageBorderBox::render(GfxRenderer& renderer, const PageFontSet&, const int xOffset, const int yOffset) {
+void PageBorderBox::render(GfxRenderer& renderer, const int, const int xOffset, const int yOffset) {
   const int x = xPos + xOffset;
   const int y = yPos + yOffset;
   const CssBorderSide& top = sides[0];
@@ -323,28 +288,28 @@ std::unique_ptr<PageBorderBox> PageBorderBox::deserialize(HalFile& file) {
 }
 
 // Backgrounds precede every border, including borders inside shaded containers.
-void Page::render(GfxRenderer& renderer, const PageFontSet& fonts, const int xOffset, const int yOffset) const {
+void Page::render(GfxRenderer& renderer, const int fontId, const int xOffset, const int yOffset) const {
   renderBoxBackgrounds(elements, renderer, xOffset, yOffset);
-  renderFilteredPageElements(elements, renderer, fonts, xOffset, yOffset, isBorderBox);
-  renderFilteredPageElements(elements, renderer, fonts, xOffset, yOffset,
+  renderFilteredPageElements(elements, renderer, fontId, xOffset, yOffset, isBorderBox);
+  renderFilteredPageElements(elements, renderer, fontId, xOffset, yOffset,
                              [](const PageElement& element) { return !isBorderBox(element); });
 }
 
-void Page::renderImages(GfxRenderer& renderer, const PageFontSet& fonts, const int xOffset, const int yOffset) const {
-  renderFilteredPageElements(elements, renderer, fonts, xOffset, yOffset,
+void Page::renderImages(GfxRenderer& renderer, const int fontId, const int xOffset, const int yOffset) const {
+  renderFilteredPageElements(elements, renderer, fontId, xOffset, yOffset,
                              [](const PageElement& element) { return element.getTag() == TAG_PageImage; });
 }
 
-void Page::renderWithImagePlaceholders(GfxRenderer& renderer, const PageFontSet& fonts, const int xOffset,
+void Page::renderWithImagePlaceholders(GfxRenderer& renderer, const int fontId, const int xOffset,
                                        const int yOffset) const {
   renderBoxBackgrounds(elements, renderer, xOffset, yOffset);
-  renderFilteredPageElements(elements, renderer, fonts, xOffset, yOffset, isBorderBox);
+  renderFilteredPageElements(elements, renderer, fontId, xOffset, yOffset, isBorderBox);
   for (const auto& element : elements) {
     if (isBorderBox(*element)) continue;
     if (element->getTag() == TAG_PageImage) {
       static_cast<const PageImage&>(*element).renderPlaceholder(renderer, xOffset, yOffset);
     } else {
-      element->render(renderer, fonts, xOffset, yOffset);
+      element->render(renderer, fontId, xOffset, yOffset);
     }
   }
 }
@@ -362,6 +327,7 @@ bool Page::serialize(HalFile& file) const {
     }
   }
 
+  serializeLinguaFields(file);  // Lingua
   // Serialize footnotes (clamp to MAX_FOOTNOTES_PER_PAGE to match addFootnote/deserialize limits)
   const uint16_t fnCount = std::min<uint16_t>(footnotes.size(), MAX_FOOTNOTES_PER_PAGE);
   serialization::writePod(file, fnCount);
@@ -373,10 +339,6 @@ bool Page::serialize(HalFile& file) const {
       return false;
     }
   }
-
-  // Lingua: paragraph range for this page (appended after footnotes for back-compat).
-  serialization::writePod(file, firstParagraphIdx);
-  serialization::writePod(file, lastParagraphIdx);
 
   const uint16_t linkCount = std::min<uint16_t>(links.size(), MAX_LINKS_PER_PAGE);
   serialization::writePod(file, linkCount);
@@ -456,6 +418,7 @@ std::unique_ptr<Page> Page::deserialize(HalFile& file) {
   }
 
   // Deserialize footnotes
+  page->deserializeLinguaFields(file);  // Lingua
   uint16_t fnCount;
   serialization::readPod(file, fnCount);
   if (fnCount > MAX_FOOTNOTES_PER_PAGE) {
@@ -473,11 +436,6 @@ std::unique_ptr<Page> Page::deserialize(HalFile& file) {
     entry.number[sizeof(entry.number) - 1] = '\0';
     entry.href[sizeof(entry.href) - 1] = '\0';
   }
-
-  // Lingua: paragraph range (always present: the section version bump invalidates
-  // any pre-v32 file at the header check, so Page::deserialize only runs on v32+ pages).
-  serialization::readPod(file, page->firstParagraphIdx);
-  serialization::readPod(file, page->lastParagraphIdx);
 
   uint16_t linkCount;
   serialization::readPod(file, linkCount);
@@ -505,3 +463,5 @@ std::unique_ptr<Page> Page::deserialize(HalFile& file) {
 
   return page;
 }
+
+#include "modules/lingua/hooks/PageLingua.inl"

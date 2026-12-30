@@ -1,6 +1,8 @@
 #pragma once
 #include <cstdint>
 
+#include "InkState.h"
+
 // What a laid-out line IS, so a page can mix type sizes without the layout library knowing which
 // concrete fonts exist. The role is decided at layout time and baked into the cached page; the app
 // resolves it to a font id at render time through PageFontSet.
@@ -25,16 +27,10 @@ enum class LineFontRole : uint8_t {
 // hashes and negative ids are perfectly normal (NOTOSANS_14_FONT_ID is negative), so only 0 can
 // safely mean "unset".
 //
-// The INK is deliberately here rather than in a sibling struct: PageFontSet is already THE
-// app->lib per-role render-time channel, built in one place and already threaded through every
-// render() overload. A second parameter would have to be added to PageElement::render,
-// PageLine::render, PageImage::render, PageHorizontalRule::render, Page::render, renderImages and
-// renderWithImagePlaceholders for zero behavioural gain. Unlike the font ids, the ink is NOT a
-// layout input and never reaches ReaderRenderSpec — changing it repaints, it never re-measures.
+// The INK is NOT a layout input and never reaches ReaderRenderSpec: changing it repaints, it never
+// re-measures.
 struct PageFontSet {
-  // "This role has no app-supplied ink; keep the renderer's own per-word behaviour." Must equal
-  // GfxRenderer::INK_INHERIT (static_assert in Page.cpp). Not 0, because 0 is a real ink (black).
-  static constexpr uint8_t INK_INHERIT = 0xFF;
+  static constexpr uint8_t INK_INHERIT = linguaInk::INHERIT;
 
   int body = 0;
   int translation = 0;
@@ -82,10 +78,8 @@ struct PageFontSet {
     return INK_INHERIT;
   }
 
-  // Upstream screens hand Page::render the plain reader font id. The app registers how such an id
-  // becomes the page's full role set (LinguaReaderIntegration.cpp), so those call sites draw a
-  // mixed-size page exactly as the reader does without being edited. Unregistered (host tests),
-  // the set is uniform.
+  // Page::render takes the plain reader font id, as upstream. The app registers how that id becomes
+  // the full role set (LinguaReaderIntegration.cpp); unregistered (host tests), the set is uniform.
   using Resolver = PageFontSet (*)(int bodyFontId);
   inline static Resolver resolver = nullptr;
   static PageFontSet resolve(const int bodyFontId) {

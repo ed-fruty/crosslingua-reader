@@ -107,5 +107,5 @@ class WordLensPacksActivity final : public UiListActivity {
   int activePack_ = -1;
   size_t progressDone_ = 0;
   size_t progressTotal_ = 0;
-  StrId errorMessage_ = StrId::STR_WORD_LENS_PACK_FAILED;
+  StrId errorMessage_ = StrId::STR_LINGUA_WORD_LENS_PACK_FAILED;
 };

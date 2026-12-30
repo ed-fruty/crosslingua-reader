@@ -58,7 +58,7 @@ const int LanguagePickerActivity::NUM_LANGUAGES = static_cast<int>(sizeof(LANGUA
 
 const char* LanguagePickerActivity::itemName(int idx) const {
   if (includeAutoDetect) {
-    if (idx == 0) return tr(STR_AUTO_DETECT);
+    if (idx == 0) return tr(STR_LINGUA_AUTO_DETECT);
     return LANGUAGES[idx - 1].name;
   }
   return LANGUAGES[idx].name;
@@ -125,7 +125,7 @@ void LanguagePickerActivity::render(RenderLock&&) {
   const int pageWidth = renderer.getScreenWidth();
   const int pageHeight = renderer.getScreenHeight();
 
-  const char* title = customTitle ? customTitle : tr(STR_TARGET_LANGUAGE);
+  const char* title = customTitle ? customTitle : tr(STR_LINGUA_TARGET_LANGUAGE);
   renderer.drawCenteredText(UI_12_FONT_ID, 15, title, true, EpdFontFamily::BOLD);
 
   // Scrolling list - show a window of entries centred on the selection

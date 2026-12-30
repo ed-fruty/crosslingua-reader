@@ -42,32 +42,32 @@ static_assert(LINGUA_SELECTABLE_MODE_COUNT == static_cast<size_t>(CrossPointSett
 constexpr StrId linguaModeLabel(const CrossPointSettings::LINGUA_MODE mode) {
   switch (mode) {
     case CrossPointSettings::LINGUA_NORMAL:
-      return StrId::STR_PT_NORMAL;
+      return StrId::STR_LINGUA_NORMAL;
     case CrossPointSettings::LINGUA_INTERLEAVED:
-      return StrId::STR_PT_INTERLEAVED;
+      return StrId::STR_LINGUA_INTERLEAVED;
     case CrossPointSettings::LINGUA_SIDE_BY_SIDE:
-      return StrId::STR_PT_SIDE_BY_SIDE;
+      return StrId::STR_LINGUA_SIDE_BY_SIDE;
     case CrossPointSettings::LINGUA_ORIGINAL_ONLY:
-      return StrId::STR_PT_ORIGINAL_ONLY;
+      return StrId::STR_LINGUA_ORIGINAL_ONLY;
     case CrossPointSettings::LINGUA_TRANSLATION_ONLY:
-      return StrId::STR_PT_TRANSLATION_ONLY;
+      return StrId::STR_LINGUA_TRANSLATION_ONLY;
     case CrossPointSettings::LINGUA_TOOLTIP:
-      return StrId::STR_PT_TOOLTIP;
+      return StrId::STR_LINGUA_TOOLTIP;
     case CrossPointSettings::LINGUA_PAGE_TRANSLATION:
-      return StrId::STR_PT_PAGE_TRANSLATION;
+      return StrId::STR_LINGUA_PAGE_TRANSLATION;
     case CrossPointSettings::LINGUA_INTERLINEAR:
-      return StrId::STR_PT_INTERLINEAR;
+      return StrId::STR_LINGUA_INTERLINEAR;
     case CrossPointSettings::LINGUA_WORD_LENS:
-      return StrId::STR_PT_WORD_LENS;
+      return StrId::STR_LINGUA_WORD_LENS;
     // Retired holes. Unreachable through the UI (never selectable) and unreachable from settings
     // (fromJson migrates them away), but labelled so the switch stays exhaustive without a
     // `default:`. The strings are the ones those modes used to show.
     case CrossPointSettings::LINGUA_LEGACY_DIMMED:
-      return StrId::STR_PT_DARK;
+      return StrId::STR_LINGUA_DARK;
     case CrossPointSettings::LINGUA_LEGACY_DIMMED_LIGHT:
-      return StrId::STR_PT_LIGHT;
+      return StrId::STR_LINGUA_LIGHT;
   }
-  return StrId::STR_PT_NORMAL;  // unreachable: every enumerator returns above
+  return StrId::STR_LINGUA_NORMAL;  // unreachable: every enumerator returns above
 }
 
 // Position of a persisted mode value in the selectable list, for seeding a cursor. A retired hole

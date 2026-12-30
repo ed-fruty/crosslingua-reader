@@ -113,7 +113,7 @@ void ChapterTranslationActivity::launchSourcePicker() {
   startActivityForResult(std::make_unique<LanguagePickerActivity>(renderer, mappedInput,
                                                                   /*includeAutoDetect=*/true,
                                                                   /*initialSelection=*/initial,
-                                                                  /*customTitle=*/tr(STR_SOURCE_LANGUAGE)),
+                                                                  /*customTitle=*/tr(STR_LINGUA_SOURCE_LANGUAGE)),
                          [this](const ActivityResult& result) {
                            if (result.isCancelled) {
                              returnToCaller();
@@ -132,7 +132,7 @@ void ChapterTranslationActivity::launchTargetPicker() {
   startActivityForResult(std::make_unique<LanguagePickerActivity>(renderer, mappedInput,
                                                                   /*includeAutoDetect=*/false,
                                                                   /*initialSelection=*/initial,
-                                                                  /*customTitle=*/tr(STR_TARGET_LANGUAGE)),
+                                                                  /*customTitle=*/tr(STR_LINGUA_TARGET_LANGUAGE)),
                          [this](const ActivityResult& result) {
                            if (result.isCancelled) {
                              returnToCaller();
@@ -146,7 +146,7 @@ void ChapterTranslationActivity::launchTargetPicker() {
 void ChapterTranslationActivity::onSourceLangSelected(uint8_t resultIndex) {
   if (resultIndex == AUTO_DETECT_SENTINEL) {
     sourceLangCode = "auto";
-    sourceLangName = tr(STR_AUTO_DETECT);
+    sourceLangName = tr(STR_LINGUA_AUTO_DETECT);
     SETTINGS.sourceTranslationLanguage = AUTO_DETECT_SENTINEL;
   } else if (resultIndex < LanguagePickerActivity::NUM_LANGUAGES) {
     sourceLangCode = LanguagePickerActivity::LANGUAGES[resultIndex].code;
@@ -155,7 +155,7 @@ void ChapterTranslationActivity::onSourceLangSelected(uint8_t resultIndex) {
   } else {
     // Defensive: out-of-range index from picker. Fall back to auto-detect.
     sourceLangCode = "auto";
-    sourceLangName = tr(STR_AUTO_DETECT);
+    sourceLangName = tr(STR_LINGUA_AUTO_DETECT);
   }
   SETTINGS.saveToFile();
   LOG_DBG("CHT", "Source language: %s (%s)", sourceLangName.c_str(), sourceLangCode.c_str());
@@ -394,7 +394,7 @@ void ChapterTranslationActivity::runTranslation() {
   if (lastResult.abortedOnErrors) {
     Storage.remove(partPath.c_str());
     if (lastResult.abortedLowMemory) {
-      // Specific low-memory abort: render() draws tr(STR_TRANSLATION_LOW_MEMORY)
+      // Specific low-memory abort: render() draws tr(STR_LINGUA_TRANSLATION_LOW_MEMORY)
       // directly (the translated text does not fit statusMsg's 64-byte buffer).
       lowMemoryAbort = true;
     } else if (lastResult.errorDetail[0]) {
@@ -489,23 +489,23 @@ void ChapterTranslationActivity::serviceBatchBoundary() {
 const char* ChapterTranslationActivity::getEngineName() const {
   switch (SETTINGS.translationEngine) {
     case CrossPointSettings::ENGINE_GOOGLE_FREE:
-      return tr(STR_ENGINE_GOOGLE_FREE);
+      return tr(STR_LINGUA_ENGINE_GOOGLE_FREE);
     case CrossPointSettings::ENGINE_DEEPL:
-      return tr(STR_ENGINE_DEEPL);
+      return tr(STR_LINGUA_ENGINE_DEEPL);
     case CrossPointSettings::ENGINE_DEEPL_PRO:
-      return tr(STR_ENGINE_DEEPL_PRO);
+      return tr(STR_LINGUA_ENGINE_DEEPL_PRO);
     case CrossPointSettings::ENGINE_OPENAI:
-      return tr(STR_ENGINE_OPENAI);
+      return tr(STR_LINGUA_ENGINE_OPENAI);
     case CrossPointSettings::ENGINE_DEEPSEEK:
-      return tr(STR_ENGINE_DEEPSEEK);
+      return tr(STR_LINGUA_ENGINE_DEEPSEEK);
     case CrossPointSettings::ENGINE_GEMINI:
-      return tr(STR_ENGINE_GEMINI);
+      return tr(STR_LINGUA_ENGINE_GEMINI);
     case CrossPointSettings::ENGINE_GOOGLE_V2:
-      return tr(STR_ENGINE_GOOGLE_V2);
+      return tr(STR_LINGUA_ENGINE_GOOGLE_V2);
     case CrossPointSettings::ENGINE_GOOGLE_HTML:
-      return tr(STR_ENGINE_GOOGLE_HTML);
+      return tr(STR_LINGUA_ENGINE_GOOGLE_HTML);
     case CrossPointSettings::ENGINE_AZURE:
-      return tr(STR_ENGINE_AZURE);
+      return tr(STR_LINGUA_ENGINE_AZURE);
     default:
       return "Unknown";
   }
@@ -639,11 +639,11 @@ void ChapterTranslationActivity::render(RenderLock&&) {
   renderer.clearScreen();
   const int pageWidth = renderer.getScreenWidth();
 
-  renderer.drawCenteredText(UI_12_FONT_ID, 15, tr(STR_TRANSLATE_CHAPTER), true, EpdFontFamily::BOLD);
+  renderer.drawCenteredText(UI_12_FONT_ID, 15, tr(STR_LINGUA_TRANSLATE_CHAPTER), true, EpdFontFamily::BOLD);
 
   if (state == CONFIRM_RETRANSLATE) {
-    renderer.drawCenteredText(UI_12_FONT_ID, 150, tr(STR_CHAPTER_ALREADY_TRANSLATED), true, EpdFontFamily::BOLD);
-    renderer.drawCenteredText(UI_10_FONT_ID, 200, tr(STR_RETRANSLATE_CONFIRM));
+    renderer.drawCenteredText(UI_12_FONT_ID, 150, tr(STR_LINGUA_CHAPTER_ALREADY_TRANSLATED), true, EpdFontFamily::BOLD);
+    renderer.drawCenteredText(UI_10_FONT_ID, 200, tr(STR_LINGUA_RETRANSLATE_CONFIRM));
 
     const auto labels = mappedInput.mapLabels(tr(STR_BACK), tr(STR_OK_BUTTON), "", "");
     GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
@@ -657,10 +657,10 @@ void ChapterTranslationActivity::render(RenderLock&&) {
     }
 
     char engineLine[80];
-    snprintf(engineLine, sizeof(engineLine), tr(STR_ENGINE_LABEL_FORMAT), getEngineName());
+    snprintf(engineLine, sizeof(engineLine), tr(STR_LINGUA_ENGINE_LABEL_FORMAT), getEngineName());
     renderer.drawCenteredText(UI_10_FONT_ID, 80, engineLine);
 
-    renderer.drawCenteredText(UI_10_FONT_ID, 130, tr(STR_TRANSLATING_CHAPTER));
+    renderer.drawCenteredText(UI_10_FONT_ID, 130, tr(STR_LINGUA_TRANSLATING_CHAPTER));
 
     // Atomic-ish snapshot: copy volatile counters into locals so a worker write
     // mid-render cannot reshape the progress bar within a single frame.
@@ -685,7 +685,7 @@ void ChapterTranslationActivity::render(RenderLock&&) {
       }
     }
 
-    renderer.drawCenteredText(UI_10_FONT_ID, 380, tr(STR_BACK_TO_CANCEL));
+    renderer.drawCenteredText(UI_10_FONT_ID, 380, tr(STR_LINGUA_BACK_TO_CANCEL));
 
     const auto labels = mappedInput.mapLabels(tr(STR_CANCEL), "", "", "");
     GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
@@ -696,7 +696,7 @@ void ChapterTranslationActivity::render(RenderLock&&) {
       renderer.drawCenteredText(UI_10_FONT_ID, 50, langLine.c_str());
     }
 
-    renderer.drawCenteredText(UI_12_FONT_ID, 150, tr(STR_TRANSLATION_DONE), true, EpdFontFamily::BOLD);
+    renderer.drawCenteredText(UI_12_FONT_ID, 150, tr(STR_LINGUA_TRANSLATION_DONE), true, EpdFontFamily::BOLD);
 
     char doneStr[64];
     const int translated = lastResult.paragraphsTranslated;
@@ -704,17 +704,17 @@ void ChapterTranslationActivity::render(RenderLock&&) {
     snprintf(doneStr, sizeof(doneStr), "%d / %d paragraphs", translated, total);
     renderer.drawCenteredText(UI_10_FONT_ID, 200, doneStr);
 
-    renderer.drawCenteredText(UI_10_FONT_ID, 380, tr(STR_PRESS_ANY_CONTINUE));
+    renderer.drawCenteredText(UI_10_FONT_ID, 380, tr(STR_LINGUA_PRESS_ANY_CONTINUE));
 
     const auto labels = mappedInput.mapLabels(tr(STR_BACK), tr(STR_OK_BUTTON), "", "");
     GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
 
   } else if (state == FAILED) {
-    renderer.drawCenteredText(UI_12_FONT_ID, 150, tr(STR_TRANSLATION_FAILED), true, EpdFontFamily::BOLD);
+    renderer.drawCenteredText(UI_12_FONT_ID, 150, tr(STR_LINGUA_TRANSLATION_FAILED), true, EpdFontFamily::BOLD);
     if (lowMemoryAbort) {
       // Long translated message -> wrap across the content width (statusMsg's
       // 64-byte buffer can't hold the Ukrainian text, so it is bypassed here).
-      const auto lines = renderer.wrappedText(UI_10_FONT_ID, tr(STR_TRANSLATION_LOW_MEMORY), pageWidth - 80, 4);
+      const auto lines = renderer.wrappedText(UI_10_FONT_ID, tr(STR_LINGUA_TRANSLATION_LOW_MEMORY), pageWidth - 80, 4);
       const int lineH = renderer.getLineHeight(UI_10_FONT_ID);
       int y = 200;
       for (const auto& line : lines) {
@@ -724,14 +724,14 @@ void ChapterTranslationActivity::render(RenderLock&&) {
     } else if (statusMsg[0]) {
       renderer.drawCenteredText(UI_10_FONT_ID, 200, statusMsg);
     }
-    renderer.drawCenteredText(UI_10_FONT_ID, 380, tr(STR_PRESS_ANY_CONTINUE));
+    renderer.drawCenteredText(UI_10_FONT_ID, 380, tr(STR_LINGUA_PRESS_ANY_CONTINUE));
 
     const auto labels = mappedInput.mapLabels(tr(STR_BACK), tr(STR_OK_BUTTON), "", "");
     GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
 
   } else if (state == CANCELLED) {
-    renderer.drawCenteredText(UI_12_FONT_ID, 150, tr(STR_TRANSLATION_CANCELLED), true, EpdFontFamily::BOLD);
-    renderer.drawCenteredText(UI_10_FONT_ID, 380, tr(STR_PRESS_ANY_CONTINUE));
+    renderer.drawCenteredText(UI_12_FONT_ID, 150, tr(STR_LINGUA_TRANSLATION_CANCELLED), true, EpdFontFamily::BOLD);
+    renderer.drawCenteredText(UI_10_FONT_ID, 380, tr(STR_LINGUA_PRESS_ANY_CONTINUE));
 
     const auto labels = mappedInput.mapLabels(tr(STR_BACK), tr(STR_OK_BUTTON), "", "");
     GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);

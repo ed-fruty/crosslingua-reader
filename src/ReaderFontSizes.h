@@ -16,7 +16,7 @@
 // therefore come from whichever family is active: the built-in or vector set
 // below, or the .cpfont files a user installed for an SD family.
 
-// The built-in EdsLab / Noto Sans families are compiled in at exactly these
+// The built-in Noto Sans family is compiled in at exactly these
 // point sizes (see the global font objects in main.cpp).
 inline constexpr uint8_t BUILTIN_READER_POINT_SIZES[] = {12, 14, 16, 18};
 
@@ -24,7 +24,7 @@ inline constexpr uint8_t BUILTIN_READER_POINT_SIZES[] = {12, 14, 16, 18};
 inline int builtinReaderFontVariant(const int fontId, const float scale) {
   static constexpr int FAMILIES[][std::size(BUILTIN_READER_POINT_SIZES)] = {
       {NOTOSANS_12_FONT_ID, NOTOSANS_14_FONT_ID, NOTOSANS_16_FONT_ID, NOTOSANS_18_FONT_ID},
-      {EDSLAB_12_FONT_ID, EDSLAB_14_FONT_ID, EDSLAB_16_FONT_ID, EDSLAB_18_FONT_ID},  // CrossLingua: default family
+      {EDSLAB_12_FONT_ID, EDSLAB_14_FONT_ID, EDSLAB_16_FONT_ID, EDSLAB_18_FONT_ID},  // CrossLingua
   };
   for (const int* family : FAMILIES) {
     const int* end = family + std::size(BUILTIN_READER_POINT_SIZES);

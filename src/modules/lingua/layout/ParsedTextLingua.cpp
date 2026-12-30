@@ -39,54 +39,30 @@ void ParsedText::reserveAdditionalWords(const size_t additionalTokens) {
   wordVisibleOffsetDeltas.reserve(newCapacity);
 }
 
-void ParsedText::consumeWords(const size_t consumed) {
-  if (consumed == 0) return;
-  const size_t take = std::min(consumed, words.size());
-  // Lines after this one are continuations: no first-line indent.
-  firstLineConsumed = true;
-  paragraphStartEmitted = true;
-  for (size_t i = 0; i < take; ++i) {
-    wordStore.release(words[i]);  // retires arena chunks as lines are consumed
-  }
-  words.erase(words.begin(), words.begin() + take);
-  wordStyles.erase(wordStyles.begin(), wordStyles.begin() + take);
-  wordContinues.erase(wordContinues.begin(), wordContinues.begin() + take);
-  wordNoSpaceBefore.erase(wordNoSpaceBefore.begin(), wordNoSpaceBefore.begin() + take);
-  wordFocusBoundary.erase(wordFocusBoundary.begin(), wordFocusBoundary.begin() + take);
-  wordLinkIds.erase(wordLinkIds.begin(), wordLinkIds.begin() + take);
-  wordSizeSlots.erase(wordSizeSlots.begin(), wordSizeSlots.begin() + std::min(take, wordSizeSlots.size()));
-  linguaErasePrefix(take);
-  eraseVisibleOffsetPrefix(take);
-  if (!rubyTexts.empty()) {
-    const size_t rtConsumed = std::min(take, rubyTexts.size());
-    rubyTexts.erase(rubyTexts.begin(), rubyTexts.begin() + rtConsumed);
-  }
+void ParsedText::layoutTracked(const GfxRenderer& renderer, const int fontId, const uint16_t viewportWidth,
+                               const LineSink& processLine, const bool includeLastLine, const int8_t characterSpacing,
+                               const uint8_t wordSpacingPercent, const bool* stopRequested,
+                               std::vector<uint16_t> wordIndices, std::vector<TrackedWordPos>& positions) {
+  trackedWords = std::move(wordIndices);
+  positions.assign(trackedWords.size(), TrackedWordPos{});
+  trackedOut = &positions;
+  linguaLinesEmitted = 0;
+  layoutAndExtractLines(renderer, fontId, viewportWidth, processLine, includeLastLine, characterSpacing,
+                        wordSpacingPercent, SIZE_MAX, stopRequested);
+  trackedOut = nullptr;
+  trackedWords.clear();
 }
 
 bool ParsedText::extractNextLine(const GfxRenderer& renderer, const int fontId, const uint16_t width,
                                  const std::function<void(std::unique_ptr<TextBlock>)>& processLine,
                                  const int8_t characterSpacing, const uint8_t wordSpacingPercent) {
-  if (words.empty()) return false;
-
-  blockStyle.characterSpacing = characterSpacing;
-  this->wordSpacingPercent = wordSpacingPercent;
-  prepareForLayout(renderer, fontId);
-
-  const int pageWidth = width;
-  auto wordWidths = calculateWordWidths(renderer, fontId);
-  // The whole remaining block is broken, and only the first line of that break is taken. Breaking
-  // just the opening line is not separable from breaking the rest — the DP's cost for line 0 is
-  // defined by what the lines after it can do with what is left — and a sentence's translation is a
-  // few dozen tokens, so the repeated work is bounded and small.
-  const std::vector<size_t> lineBreakIndices =
-      hyphenationEnabled ? computeHyphenatedLineBreaks(renderer, fontId, pageWidth, wordWidths, wordContinues,
-                                                       wordNoSpaceBefore, SIZE_MAX)
-                         : computeLineBreaks(renderer, fontId, pageWidth, wordWidths, wordContinues, wordNoSpaceBefore);
-  if (lineBreakIndices.empty()) return false;
-
-  const bool emitted = extractLine(
-      0, 0, pageWidth, wordWidths, wordContinues, wordNoSpaceBefore, lineBreakIndices,
-      [&processLine](std::unique_ptr<TextBlock> line, uint32_t) { processLine(std::move(line)); }, renderer, fontId);
-  consumeWords(lineBreakIndices[0]);
+  bool emitted = false;
+  layoutAndExtractLines(
+      renderer, fontId, width,
+      [&](std::unique_ptr<TextBlock> line, uint32_t) {
+        emitted = true;
+        processLine(std::move(line));
+      },
+      /*includeLastLine=*/true, characterSpacing, wordSpacingPercent, /*maxLines=*/1);
   return emitted;
 }

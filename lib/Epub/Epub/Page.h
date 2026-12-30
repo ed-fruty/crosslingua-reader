@@ -9,10 +9,10 @@
 #include <vector>
 
 #include "FootnoteEntry.h"
-#include "PageFontSet.h"
 #include "PageLink.h"
 #include "blocks/ImageBlock.h"
 #include "blocks/TextBlock.h"
+#include "modules/lingua/hooks/PageFontSet.h"
 
 enum PageElementTag : uint8_t {
   TAG_PageLine = 1,
@@ -29,40 +29,24 @@ class PageElement {
   int16_t yPos;
   explicit PageElement(const int16_t xPos, const int16_t yPos) : xPos(xPos), yPos(yPos) {}
   virtual ~PageElement() = default;
-  // The whole page's font set, not a single id: a page can mix roles (body text, smaller
-  // translated text, annotations). Elements that draw no text ignore it.
-  virtual void render(GfxRenderer& renderer, const PageFontSet& fonts, int xOffset, int yOffset) = 0;
+  virtual void render(GfxRenderer& renderer, int fontId, int xOffset, int yOffset) = 0;
   virtual bool serialize(HalFile& file) = 0;
   virtual PageElementTag getTag() const = 0;  // Add type identification
 };
 
 // a line from a block element
 class PageLine final : public PageElement {
+#include "modules/lingua/hooks/PageLineMembers.inc"
   std::unique_ptr<TextBlock> block;
 
  public:
   PageLine(std::unique_ptr<TextBlock> block, const int16_t xPos, const int16_t yPos)
       : PageElement(xPos, yPos), block(std::move(block)) {}
   const TextBlock* getBlock() const { return block.get(); }
-  void render(GfxRenderer& renderer, const PageFontSet& fonts, int xOffset, int yOffset) override;
+  void render(GfxRenderer& renderer, int fontId, int xOffset, int yOffset) override;
   bool serialize(HalFile& file) override;
   PageElementTag getTag() const override { return TAG_PageLine; }
   static std::unique_ptr<PageLine> deserialize(HalFile& file);
-
-  // ── Lingua ──
-  // Index of the original paragraph this line belongs to (for the Page Translation display mode's
-  // line->paragraph mapping). -1 = unset.
-  int16_t paragraphIdx = -1;
-  // Which font this line draws in, resolved against the page's PageFontSet at render time. Set at
-  // layout time (the measurement used the same role), so a cached page always redraws in the font
-  // it was measured with.
-  LineFontRole fontRole = LineFontRole::Body;
-  // The two fields above, then the TextBlock's translated-word flags, written after the TextBlock.
-  bool serializeLinguaFields(HalFile& file) const;
-  bool deserializeLinguaFields(HalFile& file);
-  // An Interlinear annotation strip: translated furniture the reader inserted, not the chapter's own
-  // text, and without meaningful source ranges. Word selection, clipping and page text skip it.
-  bool isLinguaAnnotation() const { return fontRole == LineFontRole::Annotation; }
 };
 
 // New PageImage class
@@ -72,7 +56,7 @@ class PageImage final : public PageElement {
  public:
   PageImage(std::unique_ptr<ImageBlock> block, const int16_t xPos, const int16_t yPos)
       : PageElement(xPos, yPos), imageBlock(std::move(block)) {}
-  void render(GfxRenderer& renderer, const PageFontSet& fonts, int xOffset, int yOffset) override;
+  void render(GfxRenderer& renderer, int fontId, int xOffset, int yOffset) override;
   void renderPlaceholder(GfxRenderer& renderer, int xOffset, int yOffset) const;
   bool serialize(HalFile& file) override;
   PageElementTag getTag() const override { return TAG_PageImage; }
@@ -88,7 +72,7 @@ class PageHorizontalRule final : public PageElement {
   PageHorizontalRule(uint16_t width, uint8_t thickness, const int16_t xPos, const int16_t yPos)
       : PageElement(xPos, yPos), width(width), thickness(thickness) {}
 
-  void render(GfxRenderer& renderer, const PageFontSet& fonts, int xOffset, int yOffset) override;
+  void render(GfxRenderer& renderer, int fontId, int xOffset, int yOffset) override;
   bool serialize(HalFile& file) override;
   PageElementTag getTag() const override { return TAG_PageHorizontalRule; }
   static std::unique_ptr<PageHorizontalRule> deserialize(HalFile& file);
@@ -110,7 +94,7 @@ class PageDropCap final : public PageElement {
   PageDropCap(int32_t fontId, uint16_t scale256, EpdFontFamily::Style style, const char* utf8, int16_t xPos,
               int16_t yPos);
   const char* getText() const { return text; }
-  void render(GfxRenderer& renderer, const PageFontSet& fonts, int xOffset, int yOffset) override;
+  void render(GfxRenderer& renderer, int fontId, int xOffset, int yOffset) override;
   bool serialize(HalFile& file) override;
   PageElementTag getTag() const override { return TAG_PageDropCap; }
   static std::unique_ptr<PageDropCap> deserialize(HalFile& file);
@@ -132,7 +116,7 @@ class PageBorderBox final : public PageElement {
         height(height),
         sides{sides[0], sides[1], sides[2], sides[3]},
         shaded(shaded) {}
-  void render(GfxRenderer& renderer, const PageFontSet& fonts, int xOffset, int yOffset) override;
+  void render(GfxRenderer& renderer, int fontId, int xOffset, int yOffset) override;
   bool serialize(HalFile& file) override;
   PageElementTag getTag() const override { return TAG_PageBorderBox; }
   static std::unique_ptr<PageBorderBox> deserialize(HalFile& file);
@@ -140,15 +124,12 @@ class PageBorderBox final : public PageElement {
 };
 
 class Page {
+#include "modules/lingua/hooks/PageMembers.inc"
  public:
   // the list of block index and line numbers on this page
   std::vector<std::unique_ptr<PageElement>> elements;
   std::vector<FootnoteEntry> footnotes;
   static constexpr uint16_t MAX_FOOTNOTES_PER_PAGE = 16;
-  // Lingua: range of original paragraph indices contributing to this page (for
-  // the Page Translation overlay to know what to surface for the current page). -1 = none/unset.
-  int16_t firstParagraphIdx = -1;
-  int16_t lastParagraphIdx = -1;
   std::vector<PageLink> links;
   static constexpr uint16_t MAX_LINKS_PER_PAGE = 32;
 
@@ -168,9 +149,6 @@ class Page {
     footnotes.push_back(entry);
   }
 
-  void render(GfxRenderer& renderer, const PageFontSet& fonts, int xOffset, int yOffset) const;
-  void renderImages(GfxRenderer& renderer, const PageFontSet& fonts, int xOffset, int yOffset) const;
-  void renderWithImagePlaceholders(GfxRenderer& renderer, const PageFontSet& fonts, int xOffset, int yOffset) const;
   bool addLink(const char* href, int16_t x, int16_t y, int16_t width, int16_t height) {
     if (!href || width <= 0 || height <= 0 || links.size() >= MAX_LINKS_PER_PAGE) {
       return false;
@@ -189,6 +167,9 @@ class Page {
     return true;
   }
 
+  void render(GfxRenderer& renderer, int fontId, int xOffset, int yOffset) const;
+  void renderImages(GfxRenderer& renderer, int fontId, int xOffset, int yOffset) const;
+  void renderWithImagePlaceholders(GfxRenderer& renderer, int fontId, int xOffset, int yOffset) const;
   bool serialize(HalFile& file) const;
   static std::unique_ptr<Page> deserialize(HalFile& file);
 
@@ -203,18 +184,6 @@ class Page {
       return element->getTag() == TAG_PageImage &&
              static_cast<const PageImage&>(*element).getImageBlock().needsDecode();
     });
-  }
-
-  // Lingua: the upstream int-font-id entry points, resolved through PageFontSet::resolve.
-  void render(GfxRenderer& renderer, const int fontId, const int xOffset, const int yOffset) const {
-    render(renderer, PageFontSet::resolve(fontId), xOffset, yOffset);
-  }
-  void renderImages(GfxRenderer& renderer, const int fontId, const int xOffset, const int yOffset) const {
-    renderImages(renderer, PageFontSet::resolve(fontId), xOffset, yOffset);
-  }
-  void renderWithImagePlaceholders(GfxRenderer& renderer, const int fontId, const int xOffset,
-                                   const int yOffset) const {
-    renderWithImagePlaceholders(renderer, PageFontSet::resolve(fontId), xOffset, yOffset);
   }
 
   // Get bounding box of all images on the page (union of image rects)

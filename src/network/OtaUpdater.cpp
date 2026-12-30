@@ -17,48 +17,10 @@
 
 #include "FirmwareBoardTag.h"
 #include "FirmwareFlasher.h"
+#include "modules/lingua/hooks/OtaHooks.h"  // CrossLingua
 
 namespace {
-constexpr char latestReleaseUrl[] = "https://api.github.com/repos/ed-fruty/crosslingua-reader/releases/latest";
-
-struct ProductVersion {
-  int crossLinguaMajor = 0;
-  int crossLinguaMinor = 0;
-  int crossLinguaPatch = 0;
-  int crossPointMajor = 0;
-  int crossPointMinor = 0;
-  int crossPointPatch = 0;
-  bool valid = false;
-};
-
-ProductVersion parseProductVersion(const char* version) {
-  ProductVersion parsed;
-  if (!version) return parsed;
-
-  if (*version == 'v' || *version == 'V') version++;
-  if (sscanf(version, "%d.%d.%d", &parsed.crossLinguaMajor, &parsed.crossLinguaMinor, &parsed.crossLinguaPatch) != 3) {
-    return parsed;
-  }
-
-  const char* crossPoint = strstr(version, "+crosspoint.");
-  if (crossPoint) {
-    crossPoint += strlen("+crosspoint.");
-    // Older/simple CrossLingua builds may omit the upstream version. Treat
-    // that as 0.0.0 so a tagged release with the same CrossLingua version and
-    // a real CrossPoint base is still considered newer.
-    sscanf(crossPoint, "%d.%d.%d", &parsed.crossPointMajor, &parsed.crossPointMinor, &parsed.crossPointPatch);
-  }
-
-  parsed.valid = true;
-  return parsed;
-}
-
-int compareTriplet(int lhsMajor, int lhsMinor, int lhsPatch, int rhsMajor, int rhsMinor, int rhsPatch) {
-  if (lhsMajor != rhsMajor) return lhsMajor < rhsMajor ? -1 : 1;
-  if (lhsMinor != rhsMinor) return lhsMinor < rhsMinor ? -1 : 1;
-  if (lhsPatch != rhsPatch) return lhsPatch < rhsPatch ? -1 : 1;
-  return 0;
-}
+constexpr const char* latestReleaseUrl = crosslingua_ota::LATEST_RELEASE_URL;  // CrossLingua
 }  // namespace
 
 OtaUpdater::OtaUpdaterError OtaUpdater::checkForUpdate() {
@@ -77,10 +39,8 @@ OtaUpdater::OtaUpdaterError OtaUpdater::checkForUpdate() {
   }
   ReleaseJsonParser& releaseParser = *releaseParserPtr;
   releaseParser.setFirmwareAssetName("");
-  // Each board updates from crosslingua-<version>-<device>.bin, where <version>
-  // is the tag without its leading "v" and "+crosspoint.*" build metadata (GitHub
-  // rewrites "+" in asset names). The combined C3 image uses x3-x4; other asset
-  // suffixes match their firmware board tag.
+  // Each board updates from crosspoint-<version>-<device>.bin. The combined
+  // C3 image uses x3-x4; other asset suffixes match their firmware board tag.
   const bool isX4 = board_tag::boardNameLen() == 2 && memcmp(board_tag::boardName(), "x4", 2) == 0;
   char assetSuffix[20] = "-x3-x4";
   if (!isX4) {
@@ -95,10 +55,8 @@ OtaUpdater::OtaUpdaterError OtaUpdater::checkForUpdate() {
       releaseParser.feed(reinterpret_cast<const char*>(data + offset), 1);
       offset++;
       if (releaseParser.foundTag()) {
-        const char* version = releaseParser.getTagName();
-        if (*version == 'v' || *version == 'V') version++;
-        const int versionLen = static_cast<int>(strcspn(version, "+"));
-        snprintf(assetName, sizeof(assetName), "crosslingua-%.*s%s.bin", versionLen, version, assetSuffix);
+        crosslingua_ota::assetName(assetName, sizeof(assetName), releaseParser.getTagName(),
+                                   assetSuffix);  // CrossLingua
         releaseParser.setFirmwareAssetName(assetName);
         assetNameSet = true;
       }
@@ -140,30 +98,7 @@ bool OtaUpdater::isUpdateNewer() const {
     return false;
   }
 
-  const ProductVersion current = parseProductVersion(CROSSPOINT_VERSION);
-  const ProductVersion latest = parseProductVersion(latestVersion.c_str());
-  if (!current.valid || !latest.valid) {
-    LOG_ERR("OTA", "Invalid version format: current=%s latest=%s", CROSSPOINT_VERSION, latestVersion.c_str());
-    return false;
-  }
-
-  const int crossLinguaOrder =
-      compareTriplet(latest.crossLinguaMajor, latest.crossLinguaMinor, latest.crossLinguaPatch,
-                     current.crossLinguaMajor, current.crossLinguaMinor, current.crossLinguaPatch);
-  if (crossLinguaOrder != 0) return crossLinguaOrder > 0;
-
-  const int crossPointOrder = compareTriplet(latest.crossPointMajor, latest.crossPointMinor, latest.crossPointPatch,
-                                             current.crossPointMajor, current.crossPointMinor, current.crossPointPatch);
-  if (crossPointOrder != 0) return crossPointOrder > 0;
-
-  // If we reach here, it means all segments are equal.
-  // One final check, if we're on an RC build (contains "-rc"), we should consider the latest version as newer even if
-  // the segments are equal, since RC builds are pre-release versions.
-  if (strstr(CROSSPOINT_VERSION, "-rc") != nullptr) {
-    return true;
-  }
-
-  return false;
+  return crosslingua_ota::isNewerThan(latestVersion.c_str(), CROSSPOINT_VERSION);  // CrossLingua
 }
 
 const std::string& OtaUpdater::getLatestVersion() const { return latestVersion; }

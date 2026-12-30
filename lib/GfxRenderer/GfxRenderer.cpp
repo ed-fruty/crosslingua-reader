@@ -16,7 +16,7 @@
 #include "../Memory/Memory.h"
 #include "FontCacheManager.h"
 #include "GlyphBitmap.h"
-#include "LinguaInk.h"
+#include "modules/lingua/hooks/LinguaInk.h"
 
 namespace {
 // Synthesized small caps: lowercase letters draw as capitals at roughly x-height.
@@ -236,35 +236,6 @@ void GfxRenderer::releaseFrameBufferForBuild() {
 bool GfxRenderer::restoreFrameBufferAfterBuild() {
   buildscratch::reclaim();
   display.returnFrameBufferStorage();  // cannot fail: the allocation was never freed
-  frameBuffer = display.getFrameBuffer();
-  return frameBuffer != nullptr;
-}
-
-bool GfxRenderer::releaseFrameBufferForNetwork() {
-  // FREE (not lend) the framebuffer so the TLS handshake's allocator can use
-  // the ~48 KB hole. Mirror the loan flow's renderer bookkeeping: null out
-  // frameBuffer so hasFrameBuffer() reports false and the coarse draw/display
-  // entry points below become safe no-ops while the buffer is gone. HalDisplay
-  // refuses (returns false) if the buffer is already released or lent to a
-  // build, in which case we leave frameBuffer untouched.
-  if (!display.releaseFrameBufferStorageForNetwork()) {
-    LOG_ERR("GFX", "releaseFrameBufferForNetwork: HAL refused (released or lent)");
-    return false;
-  }
-  frameBuffer = nullptr;
-  return true;
-}
-
-bool GfxRenderer::restoreFrameBufferAfterNetwork() {
-  // Reallocate the freed framebuffer. Unlike the loan restore, this CAN fail
-  // (a real malloc): on failure frameBuffer stays null and the caller must
-  // recover (free transients + retry, then restart as a last resort).
-  if (!display.reallocFrameBufferStorage()) {
-    LOG_ERR("GFX", "restoreFrameBufferAfterNetwork: realloc failed (OOM)");
-    frameBuffer = nullptr;
-    return false;
-  }
-  // Buffer came back white; caller must fully redraw (same contract as the loan).
   frameBuffer = display.getFrameBuffer();
   return frameBuffer != nullptr;
 }
@@ -500,7 +471,6 @@ static void renderCharScaled(const GfxRenderer& renderer, GfxRenderer::RenderMod
                              const EpdFontFamily& fontFamily, const uint32_t cp, int cursorX, int cursorY,
                              const bool pixelState, const EpdFontFamily::Style style, const int scaleNum,
                              const int scaleDen) {
-  const uint8_t inkLevel = linguaInk::levelFor(renderer);  // Lingua
   if (renderer.grayPlanesAreAbsolute()) renderMode = GfxRenderer::BW;
   EpdGlyph solidFallback;
   const EpdGlyph* glyph = fontFamily.getGlyphMetrics(cp, solidFallback, style);
@@ -552,7 +522,7 @@ static void renderCharScaled(const GfxRenderer& renderer, GfxRenderer::RenderMod
       }
       const bool ink = halving ? (is2Bit ? (maxRaw >= 2 || coverage >= 2) : maxRaw != 0)
                                : samples > 0 && coverage * 2 >= samples * 3;
-      if (ink) linguaInk::paintPixel(renderer, baseX + dstX, baseY + dstY, pixelState, inkLevel);  // Lingua
+      if (ink) linguaInk::paintPixel(renderer, baseX + dstX, baseY + dstY, pixelState);  // Lingua
     }
   }
 }
@@ -561,8 +531,6 @@ template <TextRotation rotation = TextRotation::None>
 static void renderCharImpl(const GfxRenderer& renderer, GfxRenderer::RenderMode renderMode,
                            const EpdFontFamily& fontFamily, const uint32_t cp, int cursorX, int cursorY,
                            const bool pixelState, const EpdFontFamily::Style style) {
-  const uint8_t inkLevel = linguaInk::levelFor(renderer);  // Lingua
-  const GfxRenderer::RenderMode passMode = renderMode;     // Lingua
   if (renderer.grayPlanesAreAbsolute()) renderMode = GfxRenderer::BW;
   EpdGlyph solidFallback;
   const EpdGlyph* glyph = fontFamily.getGlyphMetrics(cp, solidFallback, style);
@@ -615,8 +583,7 @@ static void renderCharImpl(const GfxRenderer& renderer, GfxRenderer::RenderMode 
   } else {
     frame = {cursorX + left, cursorY - top, 1, 0, 0, 1};
   }
-  linguaInk::drawGlyph(renderer, bitmap, width, height, frame, is2Bit, renderMode, pixelState, inkLevel,
-                       passMode);  // Lingua: drawGlyphBitmap + gray ink
+  linguaInk::drawGlyph(renderer, bitmap, width, height, frame, is2Bit, renderMode, pixelState);  // Lingua
 }
 
 // Draw an unscaled glyph placed by a logical frame. Equivalent to calling
@@ -1737,20 +1704,10 @@ static unsigned long start_ms = 0;
 
 void GfxRenderer::clearScreen(const uint8_t color) const {
   start_ms = millis();
+  if (!_stripActive && linguaFrameBufferMissing("clearScreen")) return;  // Lingua
   if (_stripActive) {
     // Clear only the active band's scratch, not the shared framebuffer.
     memset(_stripBuf, color, static_cast<size_t>(panelWidthBytes) * _stripRows);
-    return;
-  }
-  // Guard: the SDK clearScreen memset()s the raw framebuffer with no null check,
-  // so this would crash while the buffer is released for a network phase. The
-  // primary guard is the translator render() no-op; this is defense-in-depth.
-  if (!frameBuffer) {
-    static bool logged = false;
-    if (!logged) {
-      LOG_ERR("GFX", "clearScreen while framebuffer released - no-op");
-      logged = true;
-    }
     return;
   }
   display.clearScreen(color);
@@ -1802,17 +1759,7 @@ HalDisplay::RefreshMode GfxRenderer::applyPromotedRefresh(const HalDisplay::Refr
 }
 
 void GfxRenderer::displayBuffer(HalDisplay::RefreshMode refreshMode) const {
-  // Guard: the SDK hands the raw framebuffer pointer to the panel driver with no
-  // null check, so pushing while the buffer is released (network phase) crashes.
-  // Primary guard is the translator render() no-op; this is defense-in-depth.
-  if (!frameBuffer) {
-    static bool logged = false;
-    if (!logged) {
-      LOG_ERR("GFX", "displayBuffer while framebuffer released - no-op");
-      logged = true;
-    }
-    return;
-  }
+  if (linguaFrameBufferMissing("displayBuffer")) return;  // Lingua
   auto elapsed = millis() - start_ms;
   LOG_DBG("GFX", "Time = %lu ms from clearScreen to displayBuffer", elapsed);
   refreshMode = applyPromotedRefresh(refreshMode);
@@ -1820,14 +1767,7 @@ void GfxRenderer::displayBuffer(HalDisplay::RefreshMode refreshMode) const {
 }
 
 void GfxRenderer::displayBufferAsync(HalDisplay::RefreshMode refreshMode) const {
-  if (!frameBuffer) {
-    static bool logged = false;
-    if (!logged) {
-      LOG_ERR("GFX", "displayBufferAsync while framebuffer released - no-op");
-      logged = true;
-    }
-    return;
-  }
+  if (linguaFrameBufferMissing("displayBufferAsync")) return;  // Lingua
   refreshMode = applyPromotedRefresh(refreshMode);
   // The async path has no turn-off-screen hook, which the sunlight fading fix
   // relies on; keep those users on the blocking path.
@@ -2641,3 +2581,5 @@ void GfxRenderer::getOrientedViewableTRBL(int* outTop, int* outRight, int* outBo
       break;
   }
 }
+
+#include "modules/lingua/hooks/GfxRendererLingua.inl"
