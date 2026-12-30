@@ -17,6 +17,7 @@
 
 #include "FirmwareBoardTag.h"
 #include "FirmwareFlasher.h"
+#include "OtaVersion.h"
 #include "modules/lingua/hooks/OtaHooks.h"  // CrossLingua
 
 namespace {
@@ -94,10 +95,9 @@ OtaUpdater::OtaUpdaterError OtaUpdater::checkForUpdate() {
 }
 
 bool OtaUpdater::isUpdateNewer() const {
-  if (!updateAvailable || latestVersion.empty() || latestVersion == CROSSPOINT_VERSION) {
+  if (!updateAvailable || latestVersion.empty()) {
     return false;
   }
-
   return crosslingua_ota::isNewerThan(latestVersion.c_str(), CROSSPOINT_VERSION);  // CrossLingua
 }
 

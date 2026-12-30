@@ -53,6 +53,8 @@ struct PageFontSet {
         translation(translationId != 0 ? translationId : bodyId),
         annotation(annotationId != 0 ? annotationId : bodyId) {}
 
+#pragma GCC diagnostic push
+#pragma GCC diagnostic error "-Wswitch"  // an enum value missing from a table here fails the build
   constexpr int forRole(const LineFontRole role) const {
     switch (role) {
       case LineFontRole::Translation:
@@ -77,6 +79,7 @@ struct PageFontSet {
     }
     return INK_INHERIT;
   }
+#pragma GCC diagnostic pop
 
   // Page::render takes the plain reader font id, as upstream. The app registers how that id becomes
   // the full role set (LinguaReaderIntegration.cpp); unregistered (host tests), the set is uniform.

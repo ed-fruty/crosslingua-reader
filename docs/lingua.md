@@ -118,6 +118,14 @@ At a page boundary it can either loop within the current page or turn the page
 and continue. Translation text can use the same size as the book or one step
 smaller.
 
+On touch devices, tap a sentence to see its translation. Tap another sentence
+to switch to it, or tap the same sentence, the box, or an empty place to close
+it. Links, swipes, and long presses work as usual. A tap only translates in the
+parts of the screen where **Tap Zones** has no action; by default that is
+everywhere except the center, which opens the menu. While a translation is
+open, sentences in the center can be tapped too. The buttons that step through
+the sentences keep working.
+
 <img src="./images/crosslingua/tooltip-portrait.jpg" height="500" alt="CrossLingua Tooltip mode in portrait orientation" />
 
 ### Interlinear

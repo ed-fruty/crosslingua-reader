@@ -44,6 +44,9 @@ class TooltipOverlay {
   }
 
   bool handleInput(MappedInputManager& input);
+  // A tap on the page, in screen coordinates. The next render() shows the translation of the sentence under
+  // it, or closes the tooltip when the tap is on the open sentence, on the box or outside the text.
+  void tapAt(int x, int y);
 
   void render(GfxRenderer& renderer, const Page& page, int fontId, int tooltipFontId, int xOffset, int yOffset,
               int viewportWidth, int viewportHeight);
@@ -71,6 +74,14 @@ class TooltipOverlay {
   // sentence index. Stepping moves per translation, so a merged group of source
   // sentences is one stop. -1 = inactive.
   int8_t currentStepIndex = -1;
+  bool tapPending = false;
+  int tapX = 0;
+  int tapY = 0;
+  int8_t stepBeforeTap = -1;
+  int boxTop = 0;  // the drawn box, so a tap on it closes it
+  int boxBottom = 0;
+  int boxLeft = 0;
+  int boxRight = 0;
   int8_t skipDirection = 1;  // 1=forward, -1=backward (picks the start step after a page turn)
   bool pagePrepared = false;
 
@@ -94,6 +105,9 @@ class TooltipOverlay {
   int stepCount = 0;
 
   void preparePage(const Page& page);
+
+  // The step whose text is at (tapX, tapY), or -1.
+  int8_t stepAtTap(const GfxRenderer& renderer, const Page& page, int fontId, int xOffset, int yOffset) const;
 
   struct SentenceBounds {
     int firstLineY;

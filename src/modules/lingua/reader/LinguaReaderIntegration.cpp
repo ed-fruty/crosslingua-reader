@@ -244,14 +244,10 @@ bool LinguaReaderIntegration::prepareOverlayFonts(GfxRenderer& renderer, const P
   }
 
   overlayPrewarm_.emplace(*cache);
+  // First, so a page with many sizes cannot push the overlay's font out of the scan.
+  if (!overlayText.empty()) cache->recordText(overlayText.c_str(), overlayFont, EpdFontFamily::REGULAR);
   page.render(renderer, bodyFont, xOffset, yOffset);
-  if (overlayFont == bodyFont && !overlayText.empty()) {
-    cache->recordText(overlayText.c_str(), bodyFont, EpdFontFamily::REGULAR);
-  }
   overlayPrewarm_->endScanAndPrewarm();
-  if (overlayFont != bodyFont && !overlayText.empty()) {
-    cache->prewarmCache(overlayFont, overlayText.c_str(), 0x01);
-  }
 
   overlayPrewarmSpine_ = spineIndex;
   overlayPrewarmPage_ = pageIndex;
@@ -261,7 +257,9 @@ bool LinguaReaderIntegration::prepareOverlayFonts(GfxRenderer& renderer, const P
   return true;
 }
 
-void LinguaReaderIntegration::drawTransientUi(GfxRenderer& renderer) const {
+void LinguaReaderIntegration::drawTransientUi(GfxRenderer& renderer) {
+  // A tap may have closed the overlay during this render, after its glyphs were loaded.
+  if (!modes_.pageTranslation().active() && !modes_.tooltip().active()) clearOverlayPrewarm();
   if (showNoTranslationsToast_) {
     drawWrappedPopup(renderer, I18N.get(toastMessage_));
   }

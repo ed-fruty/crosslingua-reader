@@ -10,6 +10,8 @@
 #include "modules/lingua/modes/interlinear/InterlinearPairing.h"
 #include "modules/lingua/wordlens/WordLensService.h"
 
+#pragma GCC diagnostic error "-Wswitch"  // an enum value missing from a table here fails the build
+
 namespace {
 uint8_t clamp(const uint8_t value, const uint8_t count, const uint8_t fallback) {
   return value < count ? value : fallback;
@@ -34,6 +36,14 @@ int notoSansReaderFontId(const uint8_t pointSize) {
   }
 }
 }  // namespace
+
+int CrossPointSettings::bookGlyphFallbackFontId(const uint8_t pointSize) const {
+  const int fontId = getReaderFontId(pointSize);
+  for (const uint8_t pt : BUILTIN_READER_POINT_SIZES) {
+    if (fontId == edslabReaderFontId(pt)) return notoSansReaderFontId(pt);
+  }
+  return fontId;
+}
 
 int CrossPointSettings::edslabReaderFontId(const uint8_t pointSize) {
   switch (pointSize) {

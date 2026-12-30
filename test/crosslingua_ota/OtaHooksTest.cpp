@@ -10,6 +10,9 @@ TEST(CrossLinguaOta, OrdersForkVersionThenUpstreamBase) {
   EXPECT_TRUE(isNewerThan("v1.7.0+crosspoint.2.1.0", "1.7.0+crosspoint.2.0.0"));
   EXPECT_FALSE(isNewerThan("v1.7.0+crosspoint.2.0.0", "1.7.0+crosspoint.2.0.0"));
   EXPECT_TRUE(isNewerThan("v1.7.0+crosspoint.2.0.0", "1.7.0-rc+crosspoint.2.0.0.05c6cf8"));
+  EXPECT_TRUE(isNewerThan("v1.7.0+crosspoint.2.1.0", "1.7.0-dev-main-abc+crosspoint.2.1.0"));
+  EXPECT_FALSE(isNewerThan("v1.7.0-rc+crosspoint.2.1.0", "1.7.0+crosspoint.2.1.0"));
+  EXPECT_TRUE(isNewerThan("v1.7.0+crosspoint.2.0.0", "1.7.0"));
   EXPECT_FALSE(isNewerThan("nightly", "1.7.0+crosspoint.2.0.0"));
 }
 

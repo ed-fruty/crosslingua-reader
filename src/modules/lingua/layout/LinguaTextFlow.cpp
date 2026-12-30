@@ -25,6 +25,8 @@
 #include "modules/lingua/services/ParagraphBoundary.h"
 #include "modules/lingua/services/TranslatedContentDetector.h"
 
+#pragma GCC diagnostic error "-Wswitch"  // an enum value missing from a table here fails the build
+
 void ChapterHtmlSlimParser::setLingua(const LinguaConfig& config) {
   linguaLayout = config.layout;
   bookPrimaryLang = config.bookPrimaryLang;
@@ -232,7 +234,7 @@ void ChapterHtmlSlimParser::linguaOnElementStart(const char* name, const char** 
   }
   if (inserted == nullptr || strcmp(inserted, "true") != 0) return;
   if (linguaInsertedDepth < 0) linguaInsertedDepth = depth;
-  if (insideBody && nonVisibleTextDepth == 0) nonVisibleTextDepth++;
+  if (visibleTextScope.counts()) visibleTextScope.enterElement("head");  // any non-visible element
   if (skipUntilDepth < depth) return;
   if (strcmp(name, "p") == 0) xpathParagraphIndex--;
   if (strcmp(name, "li") == 0) xpathListItemIndex--;

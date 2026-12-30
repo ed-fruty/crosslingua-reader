@@ -28,7 +28,7 @@ Available display modes:
 - **Original Only** — drops translated paragraphs
 - **Translation Only** — drops original paragraphs
 - **Side by Side** — paired layout with no spacing between original and its translation
-- **Tooltip** — original page with one sentence translation at a time
+- **Tooltip** — original page with one sentence translation at a time; on touch devices, tap a sentence
 - **Page Translation** — shows only original text on page; long-press either side button to open an overlay with translations for paragraphs visible on the current page
 - **Interlinear** — compact translated annotations above their source lines
 

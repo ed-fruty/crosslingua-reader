@@ -9,6 +9,7 @@
 #include <cstring>
 
 #include "modules/lingua/modes/common/PageTextJoiner.h"
+#include "modules/lingua/modes/common/PageWordHit.h"
 #include "modules/lingua/parsers/TranslationPairWalker.h"
 #include "modules/lingua/utils/SentencePairing.h"
 #include "modules/lingua/utils/TextNormalize.h"
@@ -93,7 +94,28 @@ bool TooltipOverlay::handleInput(MappedInputManager& input) {
   return false;
 }
 
+void TooltipOverlay::tapAt(const int x, const int y) {
+  if (!tapPending) stepBeforeTap = currentStepIndex;
+  tapPending = true;
+  tapX = x;
+  tapY = y;
+  if (currentStepIndex < 0) currentStepIndex = 0;  // active, so render() prepares the page and resolves the tap
+}
+
+int8_t TooltipOverlay::stepAtTap(const GfxRenderer& renderer, const Page& page, const int fontId, const int xOffset,
+                                 const int yOffset) const {
+  const int word = lingua::pageWordAt(renderer, page, fontId, tapX - xOffset, tapY - yOffset);
+  if (word < 0) return -1;
+  for (int s = 0; s < stepCount; s++) {
+    if (word >= splits.spans[steps[s].firstSentence].startWord && word < splits.spans[steps[s].lastSentence].endWord) {
+      return static_cast<int8_t>(s);
+    }
+  }
+  return -1;
+}
+
 void TooltipOverlay::onPageChanged() {
+  tapPending = false;
   bool shouldActivate = activateOnNextPage;
   int8_t dir = skipDirection;
   currentStepIndex = -1;
@@ -608,6 +630,14 @@ void TooltipOverlay::render(GfxRenderer& renderer, const Page& page, int fontId,
 
   preparePage(page);
 
+  if (tapPending) {
+    tapPending = false;
+    const bool onBox = stepBeforeTap >= 0 && tapX >= boxLeft && tapX < boxRight && tapY >= boxTop && tapY < boxBottom;
+    const int8_t tapped = onBox ? -1 : stepAtTap(renderer, page, fontId, xOffset, yOffset);
+    currentStepIndex = tapped == stepBeforeTap ? -1 : tapped;
+    if (currentStepIndex < 0) return;
+  }
+
   // After a back page-turn: land on the LAST step now that steps are populated.
   if (activateFromEnd) {
     currentStepIndex = stepCount > 0 ? stepCount - 1 : 0;
@@ -696,6 +726,10 @@ void TooltipOverlay::render(GfxRenderer& renderer, const Page& page, int fontId,
   if (tipY < yOffset + PAD) tipY = yOffset + PAD;
   if (tipY + tipH > yOffset + viewportHeight - PAD) tipY = yOffset + viewportHeight - PAD - tipH;
 
+  boxTop = tipY;
+  boxBottom = tipY + tipH;
+  boxLeft = tipX;
+  boxRight = tipX + tipW;
   renderer.fillRect(tipX - 1, tipY - 1, tipW + 2, tipH + 2, false);
   renderer.drawRoundedRect(tipX, tipY, tipW, tipH, 1, RAD, true);
 

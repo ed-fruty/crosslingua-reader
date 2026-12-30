@@ -162,6 +162,7 @@ void ChapterHtmlSlimParser::makePagesWordLens(const bool includeLastLine, const 
   const int stripHeight = renderer.getLineHeight(annotationFont, lineCompression);
   const int bodyLineHeight = renderer.getLineHeight(layoutFontId, lineCompression);
   const int bodyAscender = renderer.getFontAscenderSize(layoutFontId);
+  const int overhang = lineOverhang(layoutFontId);
   const int minGap = renderer.getSpaceWidth(annotationFont, EpdFontFamily::REGULAR);
   MeasureCtx measure{&renderer, annotationFont};
   BlockStyle stripStyle;
@@ -267,7 +268,7 @@ void ChapterHtmlSlimParser::makePagesWordLens(const bool includeLastLine, const 
     const int lineStrip = (markers.empty() && !wordLensSource->keepEmptyStrips()) ? 0 : stripHeight;
     // Strip and line are one group: a strip never ends a page with its line on the next one.
     const int lineHeight = bodyLineHeight + line->extraAscent(renderer, fontId) + line->getRubyShift(bodyAscender);
-    if (!currentPage->elements.empty() && currentPageNextY + lineStrip + lineHeight > viewportHeight) {
+    if (!currentPage->elements.empty() && currentPageNextY + lineStrip + lineHeight + overhang > viewportHeight) {
       setCurrentPageVisibleOffset(offsets[lineIndex]);
       completeCurrentPage();
       if (stopRequested) return;
@@ -290,10 +291,7 @@ void ChapterHtmlSlimParser::makePagesWordLens(const bool includeLastLine, const 
 
   // Trailing spacing and footnotes exactly as makePages() finishes a block.
   if (includeLastLine) {
-    if (!pendingFootnotes.empty() && currentPage) {
-      for (const auto& [idx, fn] : pendingFootnotes) currentPage->addFootnote(fn.number, fn.href);
-      pendingFootnotes.clear();
-    }
+    flushPendingFootnotesToCurrentPage();
     if (!paragraphEnd) return;
     if (blockStyle.marginBottom > 0) currentPageNextY += blockStyle.marginBottom;
     if (blockStyle.paddingBottom > 0) currentPageNextY += blockStyle.paddingBottom;

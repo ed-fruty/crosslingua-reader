@@ -31,8 +31,8 @@ void ChapterHtmlSlimParser::makePagesInterlinearMode() {
     // Translation paragraph: pair it with the buffered original if one is waiting, otherwise fall
     // back to a full-width layout (a translation with no preceding original — unusual).
     if (bufferedOriginalBlock) {
-      // Same ledger handover as makePagesTableMode: emitInterlinearPair drains against the SOURCE
-      // rows, i.e. the buffered original, so that block's ledger is the one installed while it runs.
+      // Same ledger handover as makePagesTableMode: the source rows deliver the
+      // buffered original's footnotes; those of this block wait.
       FootnoteLedger parkedFootnotes = adoptBufferedFootnoteLedger();
       renderInterlinear(std::move(bufferedOriginalBlock), std::move(currentTextBlock));
       releaseFootnoteLedger(parkedFootnotes);
@@ -51,7 +51,11 @@ void ChapterHtmlSlimParser::makePagesInterlinearMode() {
     // The block's footnote ledger goes into the buffer WITH it — see makePagesTableMode.
     bufferedOriginalFootnotes.swap(pendingFootnotes);
     bufferedOriginalWordsExtracted = wordsExtractedInBlock;
+    // A pending break belongs before this block; one requested from here on belongs after it.
+    if (pendingPageBreak) currentTextBlock->getBlockStyle().pageBreakBefore = true;
+    pendingPageBreak = false;
     bufferedOriginalBlock = std::move(currentTextBlock);
+    linguaBufferedOriginals++;
   }
 }
 
@@ -302,16 +306,15 @@ void ChapterHtmlSlimParser::emitInterlinearPair(std::vector<InterlinearRun>& run
   // the anti-loop guard: an empty page never breaks, so a group taller than the whole viewport still
   // lands instead of spinning.
   const int groupHeight = stripHeight + (srcLine ? srcRowHeight : 0);
-  // Read before the line moves into the page: it drives the footnote drain below.
-  const bool hasSource = srcLine != nullptr;
-  const uint16_t srcWordCount = hasSource ? srcLine->wordCount() : 0;
-  if (!currentPage->elements.empty() && currentPageNextY + groupHeight > viewportHeight) {
+  // Tight spacing: the whole glyphs of the last row must fit.
+  const int contentHeight = groupHeight + lineOverhang(srcLine ? fontId : fontIdForRole(LineFontRole::Annotation));
+  if (!currentPage->elements.empty() && currentPageNextY + contentHeight > viewportHeight) {
     setCurrentPageVisibleOffset(sourceOffset);
     completeCurrentPage();
     if (stopRequested) return;
   }
   setCurrentPageVisibleOffset(sourceOffset);
-  noteContent(currentPageNextY, currentPageNextY + groupHeight);  // an open border box wraps the group
+  noteContent(currentPageNextY, currentPageNextY + contentHeight);  // an open border box wraps the group
 
   // THE STRIP. Reserved unconditionally, drawn only if something landed on it. A blank strip emits
   // no PageLine at all -- no arena, no serialized bytes, no render call -- while still advancing y,
@@ -326,42 +329,13 @@ void ChapterHtmlSlimParser::emitInterlinearPair(std::vector<InterlinearRun>& run
   }
   currentPageNextY += stripHeight;
 
-  if (hasSource) {
+  if (srcLine) {
+    // Links and footnotes come from the source line only: the annotation is plain text.
+    const int rubyShift = srcLine->getRubyShift(renderer.getFontAscenderSize(fontId));
+    placeSourceLinks(*srcLine, leftInset, static_cast<int16_t>(currentPageNextY + rubyShift), srcRowHeight - rubyShift);
     placeInterlinearRow(std::move(srcLine), leftInset, static_cast<int16_t>(currentPageNextY), LineFontRole::Body);
     currentPageNextY += srcRowHeight;
   }
-
-  // FOOTNOTES, attributed to the page carrying the anchor exactly as addLineToPage's footnote drain does
-  // it. Interlinear needs its own copy because a PAIRED paragraph never reaches addLineToPage, and
-  // under this layout essentially every paragraph pairs: without this, pendingFootnotes accumulated
-  // for the whole chapter and was either dumped wholesale onto whatever page happened to be current at
-  // the next unpaired paragraph (the end-of-block net, flushPendingFootnotesToCurrentPage) or never
-  // delivered at all, since finishParse does not drain it.
-  //
-  // Driven by the SOURCE line only: an annotation strip is synthetic and must not consume source
-  // word indices.
-  //
-  // Every entry here comes from an ORIGINAL block. A translated paragraph is written into the sidecar
-  // as a fresh <p> holding nothing but the ESCAPED plain text of the translation
-  // (TranslationHtmlRewriter's write-out loop, via appendEscaped), so it carries no
-  // <a epub:type="noteref"> and can never push a pending footnote — which is why one counter over the
-  // source lines is the whole story here.
-  //
-  // The indices and this counter share the SOURCE block's base because makePagesInterlinearMode
-  // installed that block's ledger (adoptBufferedFootnoteLedger) before calling renderInterlinear: both
-  // the entries and the base below are the buffered original's own, and the in-flight block's are parked
-  // out of reach. See the matching drain in renderSideBySide for why the old "startNewTextBlock zeroed
-  // it" reasoning was not sound. The pre-layout anchor index vs post-layout wordCount() mismatch is
-  // addLineToPage's own approximation, kept identical here.
-  // A tail strip carries no source words, so it advances no footnote counter and can release none.
-  if (!hasSource) return;
-  wordsExtractedInBlock += srcWordCount;
-  auto footnoteIt = pendingFootnotes.begin();
-  while (footnoteIt != pendingFootnotes.end() && footnoteIt->first <= wordsExtractedInBlock) {
-    currentPage->addFootnote(footnoteIt->second.number, footnoteIt->second.href);
-    ++footnoteIt;
-  }
-  pendingFootnotes.erase(pendingFootnotes.begin(), footnoteIt);
 }
 
 // Lay an original paragraph and its paired translation out as ONE full-width flow of STRICTLY
@@ -428,6 +402,8 @@ void ChapterHtmlSlimParser::renderInterlinear(std::unique_ptr<ParsedText> origBl
     currentPageNextY = 0;
     currentPageVisibleOffsetSet = false;
   }
+  applyBufferedPageBreak(*origBlock);
+  if (stopRequested) return;
   // The paired rows are placed directly, outside addLineToPage's record of the page's trailing lines,
   // so no line laid before them may be carried across a later page break (keep-with-next, widows).
   recentLineCount = 0;
@@ -714,12 +690,7 @@ void ChapterHtmlSlimParser::renderInterlinear(std::unique_ptr<ParsedText> origBl
     emitInterlinearPair(sentenceRuns, /*srcLine=*/nullptr, stripHeight, /*srcRowHeight=*/0, leftInset, tailOffset);
   }
 
-  // Same end-of-block net makePages keeps: every entry in the installed ledger belongs to the SOURCE
-  // paragraph just emitted (the caller parked the in-flight block's ledger before this call), so
-  // flushing it to the current page can never touch another paragraph's entry. The per-line drain
-  // already covers the normal case — an anchor index can never exceed the block's pre-layout word
-  // count, and hyphenation only ADDS post-layout words — so this fires only when a line was dropped (a
-  // TextBlock arena OOM).
+  // As in makePages(): a reference whose text got no link area.
   flushPendingFootnotesToCurrentPage();
 
   // Bottom spacing + the usual half-line paragraph gap after the pair.

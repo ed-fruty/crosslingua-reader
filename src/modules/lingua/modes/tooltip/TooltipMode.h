@@ -8,6 +8,7 @@ class TooltipMode final : public LinguaMode {
   LinguaLayout layout() const override { return layoutValue(); }
 
   bool handleInput(MappedInputManager& input) { return overlay_.handleInput(input); }
+  void tapAt(int x, int y) { overlay_.tapAt(x, y); }
   bool active() const { return overlay_.isActive(); }
   bool hasPendingPageTurn() const { return overlay_.pendingPageForward || overlay_.pendingPageBack; }
   bool takePendingPageTurn() {

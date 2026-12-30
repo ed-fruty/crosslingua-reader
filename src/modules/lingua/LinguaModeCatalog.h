@@ -39,6 +39,8 @@ static_assert(LINGUA_SELECTABLE_MODE_COUNT == static_cast<size_t>(CrossPointSett
 // The ONE mode -> label mapping (it replaced three duplicated DISPLAY_MODE_LABELS tables).
 // Deliberately a switch with NO `default:` case: a mode added to LINGUA_MODE without a
 // label here is then a -Wswitch diagnostic at compile time instead of a wrong label at runtime.
+#pragma GCC diagnostic push
+#pragma GCC diagnostic error "-Wswitch"  // an enum value missing from a table here fails the build
 constexpr StrId linguaModeLabel(const CrossPointSettings::LINGUA_MODE mode) {
   switch (mode) {
     case CrossPointSettings::LINGUA_NORMAL:
@@ -69,6 +71,7 @@ constexpr StrId linguaModeLabel(const CrossPointSettings::LINGUA_MODE mode) {
   }
   return StrId::STR_LINGUA_NORMAL;  // unreachable: every enumerator returns above
 }
+#pragma GCC diagnostic pop
 
 // Position of a persisted mode value in the selectable list, for seeding a cursor. A retired hole
 // or an out-of-range value maps to 0 (Normal) rather than off the end.

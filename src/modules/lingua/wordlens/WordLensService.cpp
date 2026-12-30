@@ -128,9 +128,12 @@ size_t WordLensService::availableTargets(const char* source, LanguageCode* out, 
   char prefix[24];
   const int prefixLen = std::snprintf(prefix, sizeof(prefix), "word-lens-%s-", source);
   if (prefixLen > 0 && Storage.exists(PACK_DIR)) {
-    for (const String& name : Storage.listFiles(PACK_DIR, 64)) {
-      const char* n = name.c_str();
-      const size_t len = name.length();
+    HalFile dir = Storage.open(PACK_DIR);
+    char n[64];  // longer than any pack name; a cut one fails the ".lens" test
+    for (HalFile entry = dir.openNextFile(); entry; entry = dir.openNextFile()) {
+      if (entry.isDirectory()) continue;
+      entry.getName(n, sizeof(n));
+      const size_t len = std::strlen(n);
       if (len <= static_cast<size_t>(prefixLen) + 5 || std::strncmp(n, prefix, prefixLen) != 0 ||
           std::strcmp(n + len - 5, ".lens") != 0) {
         continue;

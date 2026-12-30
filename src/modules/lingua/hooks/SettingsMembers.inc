@@ -279,6 +279,8 @@
   void linguaFillRenderSpec(ReaderRenderSpec& spec) const;
   // The EdsLab face at `pointSize`, which must be one of BUILTIN_READER_POINT_SIZES.
   static int edslabReaderFontId(uint8_t pointSize);
+  // The font a book's own font borrows missing letters from. Not EdsLab: a fallback's fallback is not followed.
+  int bookGlyphFallbackFontId(uint8_t pointSize) const;
 
   private:
   // THE single TRANSLATION_SIZE -> font id rule behind the three size accessors above: SIZE_SAME (and

@@ -1,5 +1,6 @@
 // CrossLingua fork tests: Section's offset lookups for a chapter laid out from a translated
 // `.translated.html` sidecar, whose inserted translations add no visible-text offset.
+#include <ComplexShaper.h>
 #include <Epub.h>
 #include <Epub/Section.h>
 #include <Epub/hyphenation/Hyphenator.h>
@@ -15,6 +16,7 @@
 #include <string>
 
 void Hyphenator::setPreferredLanguage(const std::string&) {}
+void ComplexShaper::setDocumentLanguage(const char*) {}
 
 namespace {
 

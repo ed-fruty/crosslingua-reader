@@ -157,7 +157,7 @@ void DetailsActivity::buildScreen(UiScreen& screen) {
   const auto asPtr = [](const std::string& s) { return s.empty() ? nullptr : s.c_str(); };
   const int16_t line = uiTarget.lineHeight(theme.bodyText.font);
 
-  fui::PublicationPageProps props;
+  fui::PublicationPageProps& props = pageProps;
   props.book.title = asPtr(spec.title);
   props.book.author = asPtr(spec.author);
   props.book.series = asPtr(spec.source);  // the series slot is just a hero line
@@ -207,6 +207,8 @@ void DetailsActivity::buildScreen(UiScreen& screen) {
     props.more.label = tr(STR_DETAILS);
     props.more.action = ACTION_MORE;
     styleButton(props.more);
+  } else {
+    props.more.label = nullptr;  // the HTML fallback can leave the description empty
   }
   props.actionHeight = theme.rowHeight;
 
@@ -222,7 +224,10 @@ void DetailsActivity::render(RenderLock&&) {
 
   if (coverRect.width > 0 && coverRect.height > 0) {
     if (ImageToFramebufferDecoder* decoder = ImageDecoderFactory::getDecoder(spec.coverPath)) {
+      // The decoder writes panel pixels: decode at the cover box's physical size.
       RenderConfig cfg{coverRect.x, coverRect.y, coverRect.width, coverRect.height};
+      renderer.physicalRect(cfg.x, cfg.y, cfg.maxWidth, cfg.maxHeight);
+      [[maybe_unused]] const GfxRenderer::PhysicalScope physical(renderer);
       decoder->decodeToFramebuffer(spec.coverPath, renderer, cfg);
     }
   }

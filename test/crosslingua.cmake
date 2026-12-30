@@ -21,6 +21,9 @@ set(LINGUA_TEST_STUBS ${CMAKE_CURRENT_SOURCE_DIR}/lingua_parser/stubs)
 target_sources(ChapterHtmlSlimParserTest PRIVATE ${LINGUA_PARSER_SOURCES})
 target_include_directories(ChapterHtmlSlimParserTest PRIVATE ${LINGUA_TEST_STUBS})
 
+# Upstream's font stubs have no glyph fallback, so its cache-manager test gets an empty hook.
+target_include_directories(FontCacheManagerTest BEFORE PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/font_cache_manager_crosslingua)
+
 # lingua_add_parser_test(<name> <sources>...): a fork test built from upstream's parser test target --
 # its library sources and include paths, so a source upstream adds there is picked up here too. The
 # caller's stubs directory, when it has one, and the shared fork stubs come first.

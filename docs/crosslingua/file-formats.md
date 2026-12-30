@@ -151,8 +151,8 @@ rebuilding. The device reads only `source`, `target`, `file`, `bytes` and
 ## `section.bin`
 
 The layout is upstream's, described in [file-formats.md](../file-formats.md#sectionbin), with the fields below
-added. CrossLingua numbers its versions separately from upstream; the ImHex pattern needs
-`EXPECTED_VERSION 70` and these fields:
+added. The version is upstream's `SECTION_FILE_VERSION`; CrossLingua changes are
+versioned by their own `linguaFormat` byte. The ImHex pattern needs these fields:
 
 ```c
 // struct PageLine, after `TextBlock block`
@@ -168,6 +168,7 @@ s16 firstParagraphIdx;  // paragraph range on this page, -1 = none
 s16 lastParagraphIdx;
 
 // struct SectionBin, after `wordSpacingPercent`
+u8 linguaFormat;          // 1
 s32 translationFontId;
 s32 annotationFontId;
 u32 wordLensKey;          // Word Lens pack + level
@@ -175,6 +176,8 @@ u8 linguaLayout;
 bool translatedSource;
 bool embeddedTranslation; // memo, not a cache key
 ```
+
+Versions 70 and older below are history: CrossLingua then numbered its versions itself.
 
 ### Version 70 (CrossLingua)
 

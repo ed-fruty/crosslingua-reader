@@ -24,15 +24,14 @@ Coverage differs between the two builds, which is the one thing worth knowing:
 |---|---|---|
 | interval set | the shared built-in set (`lib/EpdFont/scripts/fontconvert.py`) | `reading,(0x2100-0x214F)` (`sd-fonts-crosslingua.yaml`) |
 | Latin, Russian/Ukrainian Cyrillic | yes | yes |
-| numero sign № | no — outside the built-in interval set | yes |
+| numero sign № | yes | yes |
 | Vietnamese (U+1EA0–U+1EF9), combining marks, most of Latin Ext-B | **no — the TTFs have no such glyphs** | no |
 
-The font's own repertoire is ~590 codepoints, so neither build can render
-Vietnamese, polytonic Greek or the full Cyrillic range. Text in those scripts
-renders as *nothing at all* on a built-in family — EdsLab has no U+FFFD
-replacement glyph either, so `EpdFont::getGlyph()` returns `nullptr` and the
-character is skipped with zero advance rather than drawn as a box. Switch to
-Noto Sans (built in, full coverage) or an SD family for those books.
+The font's own repertoire is about 590 codepoints. The built-in reader sizes
+borrow letters EdsLab lacks (Vietnamese, Kazakh, Belarusian and others) from the
+built-in Noto Sans, so such books mix the two faces. A character neither font has
+is drawn as a replacement mark. An SD build of EdsLab borrows from the fonts
+CrossPoint uses for any SD family.
 
 To regenerate either build after changing the TTFs:
 

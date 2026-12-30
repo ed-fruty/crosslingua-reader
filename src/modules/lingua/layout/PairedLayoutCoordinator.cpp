@@ -34,13 +34,7 @@ void ChapterHtmlSlimParser::flushBufferedOriginal() {
   const bool savedIsTranslated = currentBlockIsTranslated;
   // The in-flight block's inline size; the buffered block is laid out at its own.
   const InlineSizeState savedInlineSize = inlineSize;
-  // The footnote ledger travels with the block for the same reason the paragraph index does, and it is
-  // load-bearing HERE above all: the in-flight block that TRIGGERED this flush (the next original) has
-  // usually already pushed anchors of its own, and its indices restart from base 0 exactly as the
-  // buffered block's did. Left in the same ledger, the low-index entries of the block that has not been
-  // laid out yet satisfy addLineToPage's `first <= wordsExtractedInBlock` test on one of the buffered
-  // block's first lines and were delivered to ITS page, then erased — so the next paragraph's marker
-  // appeared one paragraph early, or (once the net below cleared the remainder) not at all.
+  // The footnotes of the block being parsed must not be delivered with this one.
   FootnoteLedger parkedFootnotes = adoptBufferedFootnoteLedger();
 
   currentTextBlock = std::move(bufferedOriginalBlock);
@@ -49,7 +43,11 @@ void ChapterHtmlSlimParser::flushBufferedOriginal() {
   inlineSize = bufferedOriginalInlineSize;
 
   appendSideBySideNoTranslationMarkerIfUnpaired();
+  // A break requested since this block was buffered belongs after it.
+  const bool breakAfter = pendingPageBreak;
+  pendingPageBreak = false;
   makePages();
+  pendingPageBreak = breakAfter;
 
   releaseFootnoteLedger(parkedFootnotes);
   currentTextBlock = std::move(savedBlock);
@@ -73,15 +71,48 @@ void ChapterHtmlSlimParser::flushBufferedOriginal() {
 void ChapterHtmlSlimParser::flushPendingFootnotesToCurrentPage() {
   if (pendingFootnotes.empty()) return;
   if (currentPage) {
-    for (const auto& [idx, fn] : pendingFootnotes) {
-      currentPage->addFootnote(fn.number, fn.href);
+    for (const auto& pending : pendingFootnotes) {
+      currentPage->addFootnote(pending.entry.number, pending.entry.href, static_cast<int16_t>(currentPageNextY - 1));
     }
   }
-  // Cleared either way. An entry left behind here would be drained against the NEXT block's word base,
-  // which is precisely the misattribution this net exists to prevent. Every caller has a live
-  // currentPage by construction — makePages and both custom emitters create one before laying a single
-  // line — so the undelivered case is unreachable in practice.
+  // Cleared either way: an entry left here would be delivered with the next block.
   pendingFootnotes.clear();
+}
+
+void ChapterHtmlSlimParser::placeSourceLinks(TextBlock& line, const int16_t xOffset, const int16_t yPos,
+                                             const int lineHeight) {
+  for (const auto& link : line.takeLinkSpans()) {
+    if (insideFootnoteLink && !currentReferencePlaced && link.reference == currentReference &&
+        currentFootnote.number[0] != '\0') {
+      pendingFootnotes.push_back({currentFootnote, currentReference});
+      currentReferencePlaced = true;
+    }
+    const auto footnote =
+        std::find_if(pendingFootnotes.begin(), pendingFootnotes.end(),
+                     [&link](const PendingFootnote& pending) { return pending.reference == link.reference; });
+    if (footnote != pendingFootnotes.end()) {
+      for (auto it = pendingFootnotes.begin(); it <= footnote; ++it) {
+        currentPage->addFootnote(it->entry.number, it->entry.href, yPos, it->reference);
+      }
+      pendingFootnotes.erase(pendingFootnotes.begin(), footnote + 1);
+    }
+    if (!currentPage->addLink(link.href, static_cast<int16_t>(xOffset + link.x),
+                              static_cast<int16_t>(yPos - link.topLift), link.width,
+                              static_cast<int16_t>(lineHeight + link.topLift))) {
+      LOG_DBG("EHP", "Dropped page link: %.48s", link.href);
+    }
+  }
+}
+
+int ChapterHtmlSlimParser::lineOverhang(const int lineFontId) const {
+  return std::max(0, renderer.getLineHeight(lineFontId) - renderer.getLineHeight(lineFontId, lineCompression));
+}
+
+void ChapterHtmlSlimParser::applyBufferedPageBreak(ParsedText& block) {
+  BlockStyle& style = block.getBlockStyle();
+  if (!style.pageBreakBefore) return;
+  style.pageBreakBefore = false;
+  if (currentPage && !currentPage->elements.empty()) completeCurrentPage();
 }
 
 ChapterHtmlSlimParser::FootnoteLedger ChapterHtmlSlimParser::adoptBufferedFootnoteLedger() {
@@ -135,7 +166,5 @@ void ChapterHtmlSlimParser::linguaMakeTrailingPages() {
   } else {
     makePagesInterlinearMode();
   }
-  if (bufferedOriginalBlock) {
-    flushBufferedOriginal();
-  }
+  flushBufferedOriginal();
 }

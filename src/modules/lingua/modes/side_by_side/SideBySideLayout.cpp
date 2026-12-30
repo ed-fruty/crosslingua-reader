@@ -32,12 +32,7 @@ void ChapterHtmlSlimParser::makePagesTableMode() {
     // Translation paragraph: pair it beside the buffered original if one is waiting, otherwise
     // fall back to a full-width layout (a translation with no preceding original — unusual).
     if (bufferedOriginalBlock) {
-      // renderSideBySide drains against the SOURCE column, i.e. the buffered original, so that block's
-      // ledger is the one that must be installed while it runs. A sidecar translation cannot itself
-      // carry an anchor (see the drain comment there), but a book whose OWN markup marks a paragraph
-      // with a differing lang= can, and its indices restart from a base of their own — parking them
-      // keeps them out of the source column's drain, and the ledger swap also pins the word BASE, which
-      // is otherwise whatever the translation block left behind if it was large enough to soft-flush.
+      // The source column delivers the buffered original's footnotes; those of this block wait.
       FootnoteLedger parkedFootnotes = adoptBufferedFootnoteLedger();
       renderSideBySide(std::move(bufferedOriginalBlock), std::move(currentTextBlock));
       releaseFootnoteLedger(parkedFootnotes);
@@ -52,14 +47,15 @@ void ChapterHtmlSlimParser::makePagesTableMode() {
     }
     bufferedOriginalParagraphIdx = currentBlockParagraphIdx;
     bufferedOriginalInlineSize = inlineSize;  // startNewTextBlock resets it for the next block
-    // The block's footnote ledger goes into the buffer WITH it: its anchor indices are relative to its
-    // own words, and startNewTextBlock is about to zero that base for the next block. The buffered
-    // ledger is empty here by construction — flushBufferedOriginal above, and every other consumer of
-    // the buffer, leaves it so — hence a swap: it hands this block's ledger over AND leaves the
-    // in-flight one clean for the next block, with the two buffers recycled rather than reallocated.
+    // The block's footnotes are buffered with it. The buffered list is empty here, so the swap also
+    // leaves a clean list for the next block.
     bufferedOriginalFootnotes.swap(pendingFootnotes);
     bufferedOriginalWordsExtracted = wordsExtractedInBlock;
+    // A pending break belongs before this block; one requested from here on belongs after it.
+    if (pendingPageBreak) currentTextBlock->getBlockStyle().pageBreakBefore = true;
+    pendingPageBreak = false;
     bufferedOriginalBlock = std::move(currentTextBlock);
+    linguaBufferedOriginals++;
   }
 }
 
@@ -74,6 +70,8 @@ void ChapterHtmlSlimParser::renderSideBySide(std::unique_ptr<ParsedText> sourceB
     currentPageNextY = 0;
     currentPageVisibleOffsetSet = false;
   }
+  applyBufferedPageBreak(*sourceBlock);
+  if (stopRequested) return;
   // The paired rows are placed directly, outside addLineToPage's record of the page's trailing lines,
   // so no line laid before them may be carried across a later page break (keep-with-next, widows).
   recentLineCount = 0;
@@ -87,7 +85,8 @@ void ChapterHtmlSlimParser::renderSideBySide(std::unique_ptr<ParsedText> sourceB
   // (getInterleavedTranslationFontId is gated to Interleaved), which PageFontSet maps back to the
   // body font. currentLineRole() still answers Body under SideBySide, and must: it serves the main
   // flow, where a translated block only ever lands via the soft-flush escape, not via this pairing.
-  const int lineHeight = renderer.getLineHeight(fontId) * lineCompression;
+  const int lineHeight = renderer.getLineHeight(fontId, lineCompression);
+  const int contentHeight = lineHeight + lineOverhang(fontId);  // tight spacing: fit the whole glyphs
   const uint16_t gapWidth = static_cast<uint16_t>(viewportWidth * 0.04f);
   // Equal columns, measured identically -- which is exactly why the source/translation order is a
   // matter of x only and can never move a line break.
@@ -140,7 +139,7 @@ void ChapterHtmlSlimParser::renderSideBySide(std::unique_ptr<ParsedText> sourceB
   uint32_t rowOffset = sourceOffsets.empty() ? visibleTextOffset : sourceOffsets.front();
   for (size_t i = 0; i < maxLines; i++) {
     if (i < sourceOffsets.size()) rowOffset = sourceOffsets[i];
-    if (currentPageNextY + lineHeight > viewportHeight) {
+    if (currentPageNextY + contentHeight > viewportHeight) {
       setCurrentPageVisibleOffset(rowOffset);
       // Resets the page's visible-offset latch too: left set, every later page reported the FIRST
       // page's offset and a reposition jumped back to the chapter's start.
@@ -149,34 +148,9 @@ void ChapterHtmlSlimParser::renderSideBySide(std::unique_ptr<ParsedText> sourceB
     }
     setCurrentPageVisibleOffset(rowOffset);
 
-    // FOOTNOTES, attributed to the page carrying the anchor exactly as addLineToPage's footnote drain does
-    // it. SideBySide needs its own copy because a PAIRED paragraph never reaches addLineToPage, and
-    // under this layout every translated paragraph pairs: without this, pendingFootnotes accumulated
-    // for the whole chapter and was either dumped wholesale onto whatever page happened to be current at
-    // the next unpaired paragraph (the end-of-block net, flushPendingFootnotesToCurrentPage) or never
-    // delivered at all, since finishParse does not drain it.
-    //
-    // SOURCE column only -- semantically the source, not "the left one". The translation column is
-    // written by the sidecar as a fresh block element holding nothing but the ESCAPED plain text of
-    // the translation (TranslationHtmlRewriter's write-out loop, via appendEscaped — '<' becomes
-    // "&lt;"), so it carries no <a epub:type="noteref"> and can never push a pending footnote, which
-    // is why one counter over the SOURCE column's lines is the whole story here.
-    //
-    // The pending indices and this counter share the SOURCE block's base because the caller installed
-    // that block's ledger (adoptBufferedFootnoteLedger) before calling: both the entries and the base
-    // below are the buffered original's own, and the in-flight block's are parked out of reach. Relying
-    // instead on "startNewTextBlock zeroed the counter and nothing advances it" was not sound — the soft
-    // flush in characterData advances it for any block over 750 words (320 with embedded CSS), and the entries of
-    // an as-yet-unlaid block sat in the same list. The pre-layout anchor index vs post-layout
-    // wordCount() mismatch is addLineToPage's own approximation, kept identical here.
+    // Links and footnotes come from the source column only: the translation is plain text.
     if (i < sourceLines.size()) {
-      wordsExtractedInBlock += sourceLines[i]->wordCount();
-      auto footnoteIt = pendingFootnotes.begin();
-      while (footnoteIt != pendingFootnotes.end() && footnoteIt->first <= wordsExtractedInBlock) {
-        currentPage->addFootnote(footnoteIt->second.number, footnoteIt->second.href);
-        ++footnoteIt;
-      }
-      pendingFootnotes.erase(pendingFootnotes.begin(), footnoteIt);
+      placeSourceLinks(*sourceLines[i], sourceColX, static_cast<int16_t>(currentPageNextY), lineHeight);
 
       // Moving the line into the page releases it from sourceLines, so a pair long enough to span
       // several pages keeps the makePages peak -- one page's worth of TextBlocks, freed as
@@ -214,16 +188,11 @@ void ChapterHtmlSlimParser::renderSideBySide(std::unique_ptr<ParsedText> sourceB
       currentPage->lastParagraphIdx = bufferedOriginalParagraphIdx;
     }
 
-    noteContent(currentPageNextY, currentPageNextY + lineHeight);  // an open border box wraps the row
+    noteContent(currentPageNextY, currentPageNextY + contentHeight);  // an open border box wraps the row
     currentPageNextY += lineHeight;
   }
 
-  // Same end-of-block net makePages keeps: every entry in the installed ledger belongs to the SOURCE
-  // column just emitted (the caller parked the in-flight block's ledger before this call), so flushing
-  // it to the current page can never touch another paragraph's entry. The per-line drain above already
-  // covers the normal case — an anchor index can never exceed the block's pre-layout word count, and
-  // hyphenation only ADDS post-layout words — so this fires only when the source column produced fewer
-  // lines than the anchors need (a line dropped to a TextBlock arena OOM).
+  // As in makePages(): a reference whose text got no link area.
   flushPendingFootnotesToCurrentPage();
 
   // Bottom spacing + the usual half-line paragraph gap after the pair.

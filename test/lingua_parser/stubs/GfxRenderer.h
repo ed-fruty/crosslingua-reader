@@ -26,4 +26,5 @@ class GfxRenderer : public UpstreamGfxRenderer {
 
  private:
   static const char* drawnText(const char* text) { return text; }
+  static const char* drawnText(const LaidOutText& text) { return text.text; }
 };

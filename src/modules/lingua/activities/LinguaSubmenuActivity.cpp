@@ -26,6 +26,8 @@
 #include "modules/lingua/wordlens/WordLensLevels.h"
 #include "modules/lingua/wordlens/WordLensService.h"
 
+#pragma GCC diagnostic error "-Wswitch"  // an enum value missing from a table here fails the build
+
 namespace fui = freeink::ui;
 
 // Toast duration mirrors EpubReaderActivity's auto-fallback toast.
@@ -885,7 +887,7 @@ const char* LinguaSubmenuActivity::rowValue(const int index) {
       return apiKeyMasked;
     // Plain command rows: no value column. Listed explicitly, with no `default:`, for the same
     // reason onActionSelected() has none — an Action added without deciding what its value
-    // column shows must fail the build here (-Werror=switch), not silently render blank.
+    // column shows must fail the build here (-Wswitch as an error), not silently render blank.
     case Action::TRANSLATE_CHAPTER:
     case Action::TRANSLATE_BOOK:
     case Action::DELETE_TRANSLATIONS:

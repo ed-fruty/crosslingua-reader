@@ -36,9 +36,16 @@
   bool linguaBlockTextDropped() const {
     return currentBlockDroppedWord && (!currentTextBlock || currentTextBlock->isEmpty());
   }
-  void linguaOnBoxOpen() { linguaFilteredAtBoxOpen[boxScopes.size()] = linguaFilteredWords; }
-  // The layout dropped words since the box just popped was opened: no frame around nothing.
-  bool linguaBoxTextDropped() const { return linguaFilteredWords != linguaFilteredAtBoxOpen[boxScopes.size()]; }
+  void linguaOnBoxOpen() {
+    linguaFilteredAtBoxOpen[boxScopes.size()] = linguaFilteredWords;
+    linguaBufferedAtBoxOpen[boxScopes.size()] = linguaBufferedOriginals;
+  }
+  // The box just popped has no line yet, but had text: the layout dropped it, or holds it until its
+  // translation arrives. It is not an empty rule, so no frame is drawn.
+  bool linguaBoxTextDropped() const {
+    return linguaFilteredWords != linguaFilteredAtBoxOpen[boxScopes.size()] ||
+           linguaBufferedOriginals != linguaBufferedAtBoxOpen[boxScopes.size()];
+  }
   // The paired and Word Lens layouts lay blocks out themselves, without the drop-cap pass, and a
   // dropped block has no initial letter.
   bool linguaAllowsDropCap() const {
@@ -49,6 +56,13 @@
   // middle of a block would lay that part out unpaired, so they use the higher flush limit.
   bool linguaPairsBlocks() const {
     return linguaLayout == LinguaLayout::SideBySide || linguaLayout == LinguaLayout::Interlinear;
+  }
+  // Content that is not a text block (a rule, an image, a table) is about to be placed: an original still
+  // waiting for its translation goes first. Not while its own translation is being soft-flushed.
+  void linguaPlaceBufferedOriginal() {
+    if (bufferedOriginalBlock && !(currentBlockIsTranslated && currentTextBlock && !currentTextBlock->isEmpty())) {
+      flushBufferedOriginal();
+    }
   }
   // makePages() for a block the next one replaces, for the last block of the chapter, and from inside
   // makePages() itself (true: the module laid the block out).
@@ -144,6 +158,8 @@
   // For use inside startElement, where depth does not count the element yet.
   bool linguaElementTranslated() const { return linguaTranslatedDepth >= 0; }
   uint32_t linguaFilteredAtBoxOpen[MAX_BOX_SCOPES + 1] = {};  // linguaFilteredWords per open box
+  uint32_t linguaBufferedOriginals = 0;                       // originals held for a pair so far
+  uint32_t linguaBufferedAtBoxOpen[MAX_BOX_SCOPES + 1] = {};  // linguaBufferedOriginals per open box
   // A translated sidecar's inserted blocks (lingua::content::INSERTED_TRANSLATION_ATTR) are not
   // counted in visibleTextOffset or the XPath paragraph / list-item indices, and their words carry no
   // source range, so every position means the same as in the chapter's own XHTML.
@@ -167,11 +183,8 @@
   std::unique_ptr<ParsedText> bufferedOriginalBlock = nullptr;
   int16_t bufferedOriginalParagraphIdx = -1;
   // ...and so does the buffered original's FOOTNOTE LEDGER, for the same reason its paragraph index
-  // does: a pending footnote's wordIndex is relative to the words of the block it was parsed in, and
-  // startNewTextBlock zeroes that base the moment the buffered block is replaced by the next one. Left
-  // in the shared pendingFootnotes, two consecutive unpaired originals both index from base 0, so
-  // laying the FIRST one out drained the SECOND one's low-index entries onto the first one's pages and
-  // the end-of-block net then cleared whatever was left — footnote markers on the wrong page, or gone.
+  // does: the end-of-block net delivers everything still pending, so with one shared list, laying out
+  // the buffered block would also deliver the footnotes of the block being parsed, on the wrong page.
   // Moving the ledger into the buffer with the block makes an entry unambiguous about which block it
   // belongs to by construction: a drain can only ever see the ledger that is installed
   // (adoptBufferedFootnoteLedger), so it can only ever match its own block.
@@ -213,6 +226,14 @@
   // the entries they could not reach (a block that produced fewer lines than its anchors need), shared
   // by makePages and both custom emitters so all three behave identically.
   void flushPendingFootnotesToCurrentPage();
+  // Place the link areas of a source line laid out by a paired layout, and the footnotes whose
+  // reference starts on it. The same rule as addLineToPage(), which these lines never reach.
+  void placeSourceLinks(TextBlock& line, int16_t xOffset, int16_t yPos, int lineHeight);
+  // How far the glyphs of a body line reach below its spacing when the spacing is tight.
+  int lineOverhang(int lineFontId) const;
+  // Before a paired block's first row: the break the block itself asks for. A break requested after the
+  // original stays pending, so it falls after the pair and not between the two languages.
+  void applyBufferedPageBreak(ParsedText& block);
   // One block's footnote ledger: the anchors pending for it and its count of words already laid out.
   struct FootnoteLedger {
     decltype(pendingFootnotes) pending;

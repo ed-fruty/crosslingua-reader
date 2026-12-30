@@ -30,7 +30,7 @@ class LinguaReaderIntegration {
                      int viewportHeight);
   bool prepareOverlayFonts(GfxRenderer& renderer, const Page& page, int spineIndex, int pageIndex, int xOffset,
                            int yOffset);
-  void drawTransientUi(GfxRenderer& renderer) const;
+  void drawTransientUi(GfxRenderer& renderer);
   bool prepareSection(Section& section);
   void drawFallbackDialog(GfxRenderer& renderer, const MappedInputManager& input);
   void onPageChanged();
@@ -44,6 +44,8 @@ class LinguaReaderIntegration {
   void buildPairCacheIfNeeded();
   void onReaderExit();
 
+  bool tooltipActive() const { return modes_.tooltip().active(); }
+  void tapTooltip(int x, int y) { modes_.tooltip().tapAt(x, y); }
   bool pageTranslationActive() const { return modes_.pageTranslation().active(); }
   WordLensReader::Definition takeWordLensDefinition() { return wordLens_.takeDefinition(); }
   bool fallbackDialogActive() const { return fallbackDialogActive_; }

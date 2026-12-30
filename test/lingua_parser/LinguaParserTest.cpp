@@ -4,6 +4,7 @@
 #include <GfxRenderer.h>
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cstdio>
 #include <fstream>
 #include <memory>
@@ -18,6 +19,7 @@
 #undef private
 #undef class
 #include "../../src/fontIds.h"
+#include "modules/lingua/modes/common/PageWordHit.h"
 
 namespace {
 
@@ -337,7 +339,7 @@ TEST_F(LinguaLayoutHooksTest, EdsLabBlockFontScaleUsesItsBuiltinSizes) {
                                      return static_cast<GfxRenderer*>(ctx)->getFontMap().count(variant) ? variant : 0;
                                    }});
   for (const int id : {EDSLAB_12_FONT_ID, EDSLAB_14_FONT_ID, EDSLAB_16_FONT_ID, EDSLAB_18_FONT_ID}) {
-    renderer.fontMap.emplace(id, EpdFontFamily(nullptr));
+    renderer.fontMap.emplace(id, EpdFontFamily(12, nullptr));
   }
   start(LinguaLayout::Both, EDSLAB_14_FONT_ID);
   EXPECT_EQ(parser->fontIdForScale(1.0f), EDSLAB_14_FONT_ID);
@@ -450,12 +452,110 @@ TEST_F(LinguaLayoutHooksTest, IntentionallyEmptyContentSurvivesAFilteredContext)
   EXPECT_GT(secondY(true), secondY(false));
 }
 
+// A page break asked for by the original's CSS starts the pair on a new page, once, in both paired layouts.
+TEST_F(LinguaLayoutHooksTest, PageBreakBeforeAPairStartsOneNewPage) {
+  for (const LinguaLayout layout : {LinguaLayout::SideBySide, LinguaLayout::Interlinear}) {
+    start(layout);
+    open("p");
+    text("First");
+    close("p");
+    open("p", nullptr, "uk");
+    text("Перший");
+    close("p");
+    open("p", "page-break-before: always");
+    text("Second");
+    close("p");
+    open("p", nullptr, "uk");
+    text("Другий");
+    close("p");
+    finish();
+    SCOPED_TRACE(static_cast<int>(layout));
+    ASSERT_EQ(pages.size(), 2u);
+    std::vector<std::string> second;
+    for (const auto& element : pages[1]->elements) {
+      if (element->getTag() != TAG_PageLine) continue;
+      second.emplace_back(static_cast<const PageLine*>(element.get())->getBlock()->wordText(0));
+    }
+    EXPECT_NE(std::find(second.begin(), second.end(), "Second"), second.end());
+    // The fixture has no sentence pairing, so Interlinear draws no annotation here.
+    if (layout == LinguaLayout::SideBySide) {
+      EXPECT_NE(std::find(second.begin(), second.end(), "Другий"), second.end());
+    }
+  }
+}
+
+// A bordered original is still paired with its translation, and leaves no empty frame.
+TEST_F(LinguaLayoutHooksTest, BorderedOriginalKeepsItsTranslation) {
+  for (const LinguaLayout layout : {LinguaLayout::SideBySide, LinguaLayout::Interlinear}) {
+    start(layout);
+    open("p", "border: 1px solid black");
+    text("Original");
+    close("p");
+    const bool held = parser->bufferedOriginalBlock != nullptr;
+    open("p", nullptr, "uk");
+    text("Переклад");
+    close("p");
+    finish();
+    EXPECT_TRUE(held);
+    EXPECT_EQ(elementsWithTag(TAG_PageBorderBox).size(), 0u);
+    const PageLine* original = lineStarting("Original");
+    ASSERT_NE(original, nullptr);
+    if (layout == LinguaLayout::SideBySide) {
+      const PageLine* translation = lineStarting("Переклад");
+      ASSERT_NE(translation, nullptr);
+      EXPECT_EQ(translation->yPos, original->yPos);
+    }
+  }
+}
+
+// A link in a paired original keeps its tap area.
+TEST_F(LinguaLayoutHooksTest, LinksInAPairedOriginalStayTappable) {
+  for (const LinguaLayout layout : {LinguaLayout::SideBySide, LinguaLayout::Interlinear}) {
+    start(layout);
+    open("p");
+    text("See ");
+    const XML_Char* href[] = {"href", "notes.xhtml#n1", nullptr};
+    ChapterHtmlSlimParser::startElement(parser.get(), "a", href);
+    text("note");
+    close("a");
+    close("p");
+    open("p", nullptr, "uk");
+    text("Переклад");
+    close("p");
+    finish();
+    ASSERT_EQ(pages.size(), 1u);
+    ASSERT_EQ(pages[0]->links.size(), 1u);
+    EXPECT_STREQ(pages[0]->links[0].href, "notes.xhtml#n1");
+  }
+}
+
+// A tap finds the word under it, takes the gap between words, and misses outside the text.
+TEST_F(LinguaLayoutHooksTest, TapFindsThePageWord) {
+  start(LinguaLayout::OriginalOnly);
+  open("p");
+  text("One two");
+  close("p");
+  finish();
+  ASSERT_EQ(pages.size(), 1u);
+  const PageLine* line = lineStarting("One");
+  ASSERT_NE(line, nullptr);
+  const int second = line->xPos + line->getBlock()->wordXpos(1);
+  const int fontId = parser->fontId;
+  EXPECT_EQ(lingua::pageWordAt(renderer, *pages[0], fontId, line->xPos + 2, line->yPos + 1), 0);
+  EXPECT_EQ(lingua::pageWordAt(renderer, *pages[0], fontId, second + 2, line->yPos + 1), 1);
+  EXPECT_EQ(lingua::pageWordAt(renderer, *pages[0], fontId, second - 1, line->yPos + 1), 1);
+  EXPECT_EQ(lingua::pageWordAt(renderer, *pages[0], fontId, second + 200, line->yPos + 1), -1);
+  EXPECT_EQ(
+      lingua::pageWordAt(renderer, *pages[0], fontId, second + 2, line->yPos + renderer.getLineHeight(fontId) + 1), -1);
+}
+
 // An original the pairing layout buffered is laid out at its OWN inline size when it turns out to
 // be unpaired, not at the size of the block that was open when it was flushed.
 TEST_F(LinguaLayoutHooksTest, BufferedOriginalKeepsItsInlineSize) {
   renderer.setFontVariantProvider({&renderer, [](void* ctx, const int fontId, const float scale) {
                                      const int variant = fontId * 1000 + static_cast<int>(scale * 100 + 0.5f);
-                                     static_cast<GfxRenderer*>(ctx)->fontMap.emplace(variant, EpdFontFamily(nullptr));
+                                     static_cast<GfxRenderer*>(ctx)->fontMap.emplace(variant,
+                                                                                     EpdFontFamily(12, nullptr));
                                      return variant;
                                    }});
   start(LinguaLayout::Interlinear, 7);

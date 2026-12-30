@@ -1,5 +1,7 @@
 #include "modules/lingua/modes/LinguaModeRegistry.h"
 
+#pragma GCC diagnostic error "-Wswitch"  // an enum value missing from a table here fails the build
+
 LinguaLayout LinguaModeRegistry::layoutFor(const CrossPointSettings::LINGUA_MODE mode) {
   switch (mode) {
     case CrossPointSettings::LINGUA_ORIGINAL_ONLY:
