@@ -15,7 +15,7 @@ families:
   - name: EdsLab
     description: "Slab serif with Ukrainian Cyrillic and the numero sign (Latin, Cyrillic)"
     intervals: reading,(0x2100-0x214F)
-    sizes: [12, 14, 16, 18]
+    sizes: [8, 10, 12, 14, 16, 18]
     styles:
       regular:    {path: "builtinFonts/source/EdsLab/EdsLab-Regular.ttf"}
       bold:       {path: "builtinFonts/source/EdsLab/EdsLab-Bold.ttf"}
