@@ -39,6 +39,11 @@ class Hyphenator {
   // hyphenate each block in its own script: a single book-wide hyphenator built for the
   // original language rejects every word in the other script, so those words never break.
   // Falls back to the primary hyphenator when no translated language has been set.
+  //
+  // A word the book's hyphenator cannot read (e.g. a Russian book labelled "en", or one with no
+  // language) uses the language detected from the distinctive letters in LanguageRegistry. Until
+  // such a letter has been passed here since setPreferredLanguage, the word stays unhyphenated.
+  // A declared language without built-in rules is trusted and never guessed.
   static std::vector<BreakInfo> breakOffsets(const std::string& word, bool includeFallback, bool translated = false);
 
   // Provide a publication-level language hint (e.g. "en", "en-US", "ru") used to select hyphenation rules.
@@ -52,4 +57,6 @@ class Hyphenator {
  private:
   static const LanguageHyphenator* cachedHyphenator_;
   static const LanguageHyphenator* cachedTranslated_;
+  static const LanguageHyphenator* detectedHyphenator_;
+  static bool languageUnknown_;
 };

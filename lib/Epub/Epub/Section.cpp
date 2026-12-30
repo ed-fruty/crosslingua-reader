@@ -219,7 +219,9 @@ namespace {
 //      number upstream later reused, so the fork's v65 caches rebuild as well).
 // v69: (CrossLingua) merge of upstream v68: upstream's v68 layout plus the fork's Lingua header block and
 //      PageLine fields. A later upstream merge takes max(ours, upstream) + 1.
-constexpr uint8_t SECTION_FILE_VERSION = 69;
+// v70: (CrossLingua) text in another script than the book language, or with none declared, is hyphenated by its
+// letters.
+constexpr uint8_t SECTION_FILE_VERSION = 70;
 // Written into the version field while a build is in progress; patched to
 // SECTION_FILE_VERSION only when the build is finalized. An abandoned /
 // crash-interrupted .bin therefore carries version 0, which loadSectionFile rejects
@@ -243,7 +245,7 @@ constexpr uint8_t SECTION_FILE_INCOMPLETE_VERSION = 0;
 // one-off invalidation a version bump costs finalized files.
 constexpr uint8_t SECTION_FILE_PARTIAL_VERSION = 0xFE - (SECTION_FILE_VERSION - 28);
 // The derivation only stays a distinct sentinel while the two ranges have not met; assert it rather
-// than trusting a future bump to notice. At 69 the sentinel is 0xD5 (213) = 0xFE - (69 - 28):
+// than trusting a future bump to notice. At 70 the sentinel is 0xD4 (212) = 0xFE - (70 - 28):
 // comfortably above the version, and only a version past 140 could close the gap.
 static_assert(SECTION_FILE_PARTIAL_VERSION > SECTION_FILE_VERSION &&
                   SECTION_FILE_PARTIAL_VERSION != SECTION_FILE_INCOMPLETE_VERSION,

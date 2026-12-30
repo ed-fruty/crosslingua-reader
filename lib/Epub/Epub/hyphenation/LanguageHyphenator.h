@@ -14,6 +14,7 @@ class LanguageHyphenator {
     return liangBreakIndexes(cps, patterns_, config_);
   }
 
+  bool isLetter(const uint32_t cp) const { return config_.isLetter(cp); }
   size_t minPrefix() const { return config_.minPrefix; }
   size_t minSuffix() const { return config_.minSuffix; }
 

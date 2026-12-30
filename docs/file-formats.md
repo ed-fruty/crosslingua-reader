@@ -236,6 +236,13 @@ rebuilding. The device reads only `source`, `target`, `file`, `bytes` and
 
 ## `section.bin`
 
+### Version 70 (CrossLingua)
+
+The binary layout is unchanged. The version changed because text in a
+different script from the declared book language (for example Russian text in a
+book marked as English), or in a book with no language, is now hyphenated with
+the language detected from its letters, which moves line breaks.
+
 ### Version 69 (CrossLingua)
 
 CrossLingua merge of upstream version 68. The serialized layout is upstream's
@@ -583,7 +590,7 @@ import std.mem;
 import std.string;
 import std.core;
 
-#define EXPECTED_VERSION 69
+#define EXPECTED_VERSION 70
 #define MAX_STRING_LENGTH 65535
 #define FOOTNOTE_NUMBER_LEN 32
 #define FOOTNOTE_HREF_LEN 256
