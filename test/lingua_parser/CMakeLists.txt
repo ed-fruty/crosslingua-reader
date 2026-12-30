@@ -4,6 +4,7 @@ lingua_add_parser_test(LinguaParserTest
   LinguaTranslatedWordsTest.cpp
   LinguaSidecarTest.cpp
   # Tooltip sentence keys (LinguaTranslatedWordsTest).
+  ${REPO_ROOT}/src/modules/lingua/modes/interlinear/InterlinearPairing.cpp
   ${REPO_ROOT}/src/modules/lingua/utils/SentencePairing.cpp
   ${REPO_ROOT}/src/modules/lingua/utils/SentenceSplitter.cpp
   ${REPO_ROOT}/src/modules/lingua/utils/TextNormalize.cpp

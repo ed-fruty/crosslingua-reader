@@ -98,6 +98,11 @@ void EpubReaderActivity::tickLinguaPairCache(bool (*contactClosed)()) {
   }
 }
 
+void EpubReaderActivity::pinLinguaPosition(const std::optional<uint32_t> offset) {
+  const bool shown = offset && section->getPageForVisibleTextOffset(*offset) == section->currentPage;
+  lingua.position.set(currentSpineIndex, section->currentPage, shown ? offset : std::nullopt);
+}
+
 void EpubReaderActivity::openLinguaMenu() {
   const uint32_t before = readerRenderSpecSignature(SETTINGS.readerRenderSpec(buildViewportWidth, buildViewportHeight));
   // The display MODE is tracked separately from the render spec: two modes can share one layout

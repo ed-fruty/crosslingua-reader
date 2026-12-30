@@ -10,6 +10,7 @@
 #include <Print.h>
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cctype>
 #include <cstdio>
 #include <fstream>
@@ -20,8 +21,10 @@
 
 #include "Epub/parsers/ChapterHtmlSlimParser.h"
 #include "modules/lingua/modes/common/PageTextJoiner.h"
+#include "modules/lingua/modes/interlinear/InterlinearPairing.h"
 #include "modules/lingua/parsers/TranslationHtmlRewriter.h"
 #include "modules/lingua/parsers/TranslationPairWalker.h"
+#include "modules/lingua/reader/PositionPin.h"
 
 namespace {
 
@@ -105,7 +108,7 @@ std::string rewrite(const std::string& source) {
 
 // `sidecar`: the file is our `.translated.html` (Section tells the parser so).
 Parsed parse(const std::string& path, const LinguaLayout layout, const bool sidecar = false,
-             const char* bookLang = "en") {
+             const char* bookLang = "en", const InterlinearPairFn pairFn = nullptr) {
   Parsed parsed;
   GfxRenderer renderer;
   CssParser cssParser{"/tmp"};
@@ -134,7 +137,8 @@ Parsed parse(const std::string& path, const LinguaLayout layout, const bool side
                                {},
                                nullptr,
                                &cssParser};
-  parser.setLingua({.layout = layout, .bookPrimaryLang = bookLang, .translatedSidecar = sidecar});
+  parser.setLingua(
+      {.layout = layout, .bookPrimaryLang = bookLang, .interlinearPairFn = pairFn, .translatedSidecar = sidecar});
   EXPECT_TRUE(parser.beginParse());
   for (int guard = 0; guard < 100000; guard++) {
     const auto status = parser.parseStep();
@@ -425,5 +429,95 @@ TEST(SidecarInsertedTest, BookXhtmlWithTheAttributeIsCountedAsText) {
   EXPECT_EQ(words[1].start, 4u);
   EXPECT_EQ(words[2].start, 8u);
 }
+
+// Reading position across Lingua layouts, with the translation in a sidecar (true) or in the book (false).
+class ModeSwitchTest : public ::testing::TestWithParam<bool> {
+ protected:
+  static constexpr LinguaLayout LAYOUTS[] = {LinguaLayout::Both, LinguaLayout::OriginalOnly,
+                                             LinguaLayout::TranslationOnly, LinguaLayout::SideBySide,
+                                             LinguaLayout::Interlinear};
+
+  Parsed layOut(const LinguaLayout layout, const int longParagraph) const {
+    std::string body;
+    for (int i = 0; i < 40; i++) {
+      const std::string n = std::to_string(i);
+      std::string original, translation;
+      // Past the parser's 750-word limit the translation cannot be paired with its original.
+      const int sentences = i == longParagraph ? 90 : 2 + (i * 7) % 11;
+      for (int k = 0; k < sentences; k++) {
+        original += "Sentence " + n + " number " + std::to_string(k) + " tells about a quiet river and the house. ";
+        translation += "Rechennia " + n + " nomer " + std::to_string(k) + " rozpovidaie pro tykhu richku ta dim. ";
+      }
+      if (i % 9 == 0) body += "<h2>Heading " + n + "</h2>\n";
+      body += "<p>" + original + "</p>\n";
+      if (i % 5 != 4) {
+        body +=
+            std::string("<p lang=\"uk\"") + (GetParam() ? " data-translation=\"true\">" : ">") + translation + "</p>\n";
+      }
+    }
+    const std::string path = tmpPath("modes");
+    writeFile(path, "<html><head><title>T</title></head><body>" + body + "</body></html>");
+    return parse(path, layout, GetParam(), "en", &interlinearPairSentences);
+  }
+
+  // Section::getPageForVisibleTextOffset(): the last page that starts at or before the offset.
+  static int pageAt(const std::vector<uint32_t>& starts, const uint32_t offset) {
+    return static_cast<int>(std::upper_bound(starts.begin(), starts.end(), offset) - starts.begin()) - 1;
+  }
+};
+
+TEST_P(ModeSwitchTest, PagesHoldTheTextTheyAreMarkedWith) {
+  for (const LinguaLayout layout : LAYOUTS) {
+    SCOPED_TRACE(static_cast<int>(layout));
+    const Parsed parsed = layOut(layout, 12);
+    ASSERT_GT(parsed.pages.size(), 5u);
+    ASSERT_TRUE(std::is_sorted(parsed.pageOffsets.begin(), parsed.pageOffsets.end()));
+    for (size_t i = 0; i < parsed.pages.size(); i++) {
+      for (const auto& el : parsed.pages[i]->elements) {
+        if (el->getTag() != TAG_PageLine) continue;
+        const auto& line = static_cast<const PageLine&>(*el);
+        const TextBlock& block = *line.getBlock();
+        if (line.fontRole != LineFontRole::Body || block.wordCount() == 0 || block.linguaWordTranslated(0)) continue;
+        EXPECT_GE(block.wordSourceRange(0).start, parsed.pageOffsets[i]) << "page " << i;
+        if (i + 1 < parsed.pages.size()) {
+          EXPECT_LT(block.wordSourceRange(0).start, parsed.pageOffsets[i + 1]) << "page " << i;
+        }
+      }
+    }
+  }
+}
+
+TEST_P(ModeSwitchTest, SwitchingBackAndForthReturnsToTheSamePage) {
+  std::vector<std::vector<uint32_t>> starts;
+  for (const LinguaLayout layout : LAYOUTS) starts.push_back(layOut(layout, -1).pageOffsets);
+  for (size_t from = 0; from < starts.size(); from++) {
+    for (size_t to = 0; to < starts.size(); to++) {
+      for (int page = 0; page < static_cast<int>(starts[from].size()); page++) {
+        // Pages that start on the same offset cannot be told apart by it.
+        if (pageAt(starts[from], starts[from][page]) != page) continue;
+        lingua::PositionPin pin;
+        int shown = page;
+        for (const size_t layout : {to, from, to, from}) {
+          const auto& left = starts[layout == to ? from : to];
+          const auto offset = pin.positionOf(0, shown, left[shown]);
+          ASSERT_TRUE(offset.has_value());
+          shown = pageAt(starts[layout], *offset);
+          pin.set(0, shown, offset);
+        }
+        EXPECT_EQ(shown, page) << "layout " << from << " via " << to;
+      }
+    }
+  }
+}
+
+TEST(PositionPinTest, TurningThePageDropsThePin) {
+  lingua::PositionPin pin;
+  pin.set(3, 7, 500);
+  EXPECT_EQ(pin.positionOf(3, 7, 420), 500u);
+  EXPECT_EQ(pin.positionOf(3, 8, 610), 610u);
+  EXPECT_EQ(pin.positionOf(4, 7, 90), 90u);
+}
+
+INSTANTIATE_TEST_SUITE_P(TranslationInSidecar, ModeSwitchTest, ::testing::Bool());
 
 }  // namespace

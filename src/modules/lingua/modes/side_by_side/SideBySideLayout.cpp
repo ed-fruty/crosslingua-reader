@@ -46,6 +46,7 @@ void ChapterHtmlSlimParser::makePagesTableMode() {
       flushBufferedOriginal();
     }
     bufferedOriginalParagraphIdx = currentBlockParagraphIdx;
+    bufferedOriginalEndOffset = visibleTextOffset;
     bufferedOriginalInlineSize = inlineSize;  // startNewTextBlock resets it for the next block
     // The block's footnotes are buffered with it. The buffered list is empty here, so the swap also
     // leaves a clean list for the next block.
@@ -240,12 +241,10 @@ void ChapterHtmlSlimParser::appendSideBySideNoTranslationMarkerIfUnpaired() {
   for (const char* p = marker;; ++p) {
     if (*p == ' ' || *p == '\0') {
       if (!markerWord.empty()) {
-        // The marker has no source text of its own. Anchor it at the parser's current offset, as
-        // upstream anchors its list markers, so its source range and a line it opens carry a real
-        // chapter position instead of 0 (which a clipping or the progress LUT would read as the
-        // chapter start).
+        // The marker has no source text of its own. Anchor it at the end of its paragraph: the parser's
+        // current offset can already be far into the next one, and a page this line opens takes its offset.
         currentTextBlock->addWord(markerWord, EpdFontFamily::ITALIC, /*underline=*/false, /*attachToPrevious=*/false,
-                                  visibleTextOffset);
+                                  bufferedOriginalEndOffset);
         markerWord.clear();
       }
       if (*p == '\0') break;

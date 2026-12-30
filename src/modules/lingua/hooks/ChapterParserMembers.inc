@@ -57,12 +57,10 @@
   bool linguaPairsBlocks() const {
     return linguaLayout == LinguaLayout::SideBySide || linguaLayout == LinguaLayout::Interlinear;
   }
-  // Content that is not a text block (a rule, an image, a table) is about to be placed: an original still
-  // waiting for its translation goes first. Not while its own translation is being soft-flushed.
+  // Content is about to be placed (a rule, an image, a table, or the first part of a translation too long
+  // to pair): an original still waiting for its translation goes first.
   void linguaPlaceBufferedOriginal() {
-    if (bufferedOriginalBlock && !(currentBlockIsTranslated && currentTextBlock && !currentTextBlock->isEmpty())) {
-      flushBufferedOriginal();
-    }
+    if (bufferedOriginalBlock) flushBufferedOriginal();
   }
   // makePages() for a block the next one replaces, for the last block of the chapter, and from inside
   // makePages() itself (true: the module laid the block out).
@@ -182,6 +180,7 @@
   // the wrong index for the Page Translation overlay's line->paragraph mapping.
   std::unique_ptr<ParsedText> bufferedOriginalBlock = nullptr;
   int16_t bufferedOriginalParagraphIdx = -1;
+  uint32_t bufferedOriginalEndOffset = 0;  // visible-text offset where that block ends
   // ...and so does the buffered original's FOOTNOTE LEDGER, for the same reason its paragraph index
   // does: the end-of-block net delivers everything still pending, so with one shared list, laying out
   // the buffered block would also deliver the footnotes of the block being parsed, on the wrong page.

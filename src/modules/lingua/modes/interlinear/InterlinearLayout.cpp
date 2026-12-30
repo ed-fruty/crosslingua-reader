@@ -47,6 +47,7 @@ void ChapterHtmlSlimParser::makePagesInterlinearMode() {
       flushBufferedOriginal();
     }
     bufferedOriginalParagraphIdx = currentBlockParagraphIdx;
+    bufferedOriginalEndOffset = visibleTextOffset;
     bufferedOriginalInlineSize = inlineSize;  // startNewTextBlock resets it for the next block
     // The block's footnote ledger goes into the buffer WITH it — see makePagesTableMode.
     bufferedOriginalFootnotes.swap(pendingFootnotes);

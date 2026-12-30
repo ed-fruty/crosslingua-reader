@@ -42,7 +42,9 @@ void ChapterHtmlSlimParser::flushBufferedOriginal() {
   currentBlockIsTranslated = false;
   inlineSize = bufferedOriginalInlineSize;
 
-  appendSideBySideNoTranslationMarkerIfUnpaired();
+  // A translation too long to pair still follows this block, so it is not marked as untranslated.
+  const bool translationFollows = savedIsTranslated && savedBlock && !savedBlock->isEmpty();
+  if (!translationFollows) appendSideBySideNoTranslationMarkerIfUnpaired();
   // A break requested since this block was buffered belongs after it.
   const bool breakAfter = pendingPageBreak;
   pendingPageBreak = false;

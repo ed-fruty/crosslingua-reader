@@ -284,6 +284,7 @@ class EpubReaderActivity final : public ReaderActivity {
   // Runs in the idle frames backgroundBuildTick runs in; `contactClosed` is its raw button check.
   void tickLinguaPairCache(bool (*contactClosed)());
   void openLinguaMenu();
+  void pinLinguaPosition(std::optional<uint32_t> offset);
   void launchTranslation(LinguaResult kind);
   unsigned long confirmLongPressThreshold() const;
   void toggleAutoPageTurn(uint8_t selectedPageTurnOption);

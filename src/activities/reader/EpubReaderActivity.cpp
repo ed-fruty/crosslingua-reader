@@ -2096,6 +2096,7 @@ void EpubReaderActivity::renderBook() {
         clearDeferredReposition();
       }
     }
+    pinLinguaPosition(offsetJump);  // Lingua
     if (explicitOffsetJump) {
       clearDeferredReposition();
     }
@@ -2378,6 +2379,9 @@ void EpubReaderActivity::rememberCurrentContentOffset() {
   cachedVisibleTextOffset.reset();
   if (section && section->currentPage >= 0 && section->currentPage < section->pageCount) {
     cachedVisibleTextOffset = section->getVisibleTextOffsetForPage(static_cast<uint16_t>(section->currentPage));
+    // Lingua
+    cachedVisibleTextOffset =
+        lingua.position.positionOf(currentSpineIndex, section->currentPage, cachedVisibleTextOffset);
   }
 }
 

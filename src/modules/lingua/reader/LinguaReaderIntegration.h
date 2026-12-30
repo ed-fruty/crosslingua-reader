@@ -13,6 +13,7 @@
 #include "modules/lingua/modes/LinguaModeRegistry.h"
 #include "modules/lingua/modes/word_lens/WordLensReader.h"
 #include "modules/lingua/reader/LinguaPageLines.h"
+#include "modules/lingua/reader/PositionPin.h"
 
 class MappedInputManager;
 
@@ -20,6 +21,8 @@ class MappedInputManager;
 // EpubReaderActivity translates the returned intent into its native page-turn/render operations.
 class LinguaReaderIntegration {
  public:
+  lingua::PositionPin position;  // see EpubReaderActivity::pinLinguaPosition()
+
   // OpenDefinition: Word Lens looked a word up; takeWordLensDefinition() has the result.
   enum class InputAction : uint8_t { None, Consumed, Render, PageBack, PageForward, OpenDefinition };
 
