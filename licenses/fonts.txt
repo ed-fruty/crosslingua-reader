@@ -181,6 +181,19 @@ http://scripts.sil.org/OFL
 Full terms: see the shared OFL 1.1 section at the end of this file.
 
 ========================================================================
+EdsLab
+Source: https://raw.githubusercontent.com/ed-fruty/edslab-font/main/OFL.txt
+========================================================================
+
+Copyright 2026 Eds Lab (https://github.com/ed-fruty/edslab-font)
+
+This Font Software is licensed under the SIL Open Font License, Version 1.1.
+This license is also available with a FAQ at:
+https://openfontlicense.org
+
+Full terms: see the shared OFL 1.1 section at the end of this file.
+
+========================================================================
 Inter
 Source: https://raw.githubusercontent.com/google/fonts/main/ofl/inter/OFL.txt
 ========================================================================

@@ -210,6 +210,17 @@ families:
       italic:     {url: "https://raw.githubusercontent.com/google/fonts/main/ofl/vollkorn/Vollkorn-Italic%5Bwght%5D.ttf", variable: {wght: 400}}
       bolditalic: {url: "https://raw.githubusercontent.com/google/fonts/main/ofl/vollkorn/Vollkorn-Italic%5Bwght%5D.ttf", variable: {wght: 700}}
 
+  - name: EdsLab
+    description: "Slab serif for reading (Latin, Cyrillic)"
+    scripts: [latin, cyrillic]
+    intervals: latin-ext,cyrillic,ipa-chars
+    sizes: [8, 10, 12, 14, 16, 18]
+    styles:
+      regular:    {url: "https://raw.githubusercontent.com/ed-fruty/edslab-font/main/fonts/ttf/EdsLab-Regular.ttf"}
+      bold:       {url: "https://raw.githubusercontent.com/ed-fruty/edslab-font/main/fonts/ttf/EdsLab-Bold.ttf"}
+      italic:     {url: "https://raw.githubusercontent.com/ed-fruty/edslab-font/main/fonts/ttf/EdsLab-Italic.ttf"}
+      bolditalic: {url: "https://raw.githubusercontent.com/ed-fruty/edslab-font/main/fonts/ttf/EdsLab-BoldItalic.ttf"}
+
   # ── Sans-serif ─────────────────────────────────────────────────────────
 
   - name: NotoSansExtended
